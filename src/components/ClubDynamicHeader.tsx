@@ -1,7 +1,12 @@
 import React from "react";
 import { useLayout } from "../contexts/LayoutContext";
 
-const clubPackages = ["Club Management", "Accounting", "Master", "Settings"];
+const clubPackages = [
+  // "Club Management",
+  "Accounting",
+  // "Master",
+  // "Settings"
+];
 
 export const ClubDynamicHeader = () => {
   const { currentSection, setCurrentSection, isSidebarCollapsed } = useLayout();
