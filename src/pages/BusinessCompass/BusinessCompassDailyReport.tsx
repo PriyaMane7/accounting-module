@@ -1,0 +1,6100 @@
+import React, { useState, useRef, forwardRef, useEffect, useMemo } from "react";
+import { AdminViewEmulation } from "@/components/AdminViewEmulation";
+import {
+  Lightbulb,
+  X,
+  ChevronRight,
+  Calendar as CalendarIcon,
+  Info,
+  ChevronLeft,
+  CheckCircle2,
+  Plus,
+  Upload,
+  CheckSquare,
+  AlertCircle,
+  Clock,
+  Calendar,
+  Target,
+  HelpCircle,
+  Zap,
+  Star,
+  TrendingUp,
+  ListTodo,
+  CalendarCheck,
+  ListChecks,
+  BarChart3,
+  Image as ImageIcon,
+  FileText,
+  Loader2,
+  Edit,
+  Trash2,
+  Eye,
+  Pencil,
+  Play,
+  Pause,
+  Check,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Card, CardContent } from "@/components/ui/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Slider } from "@/components/ui/slider";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import "./BusinessCompass.css";
+import AddTaskOrIssueModal from "@/components/BusinessCompass/AddTaskOrIssueModal";
+import { getBaseUrl, getToken } from "@/utils/auth";
+import { calculateLivePreviewScore } from "@/utils/scoreCalculation";
+import axios from "axios";
+import { useTasks } from "@/hooks/useTasks";
+import { useIssues } from "@/hooks/useIssues";
+import { Dialog, DialogContent, Slide, Menu, MenuItem } from "@mui/material";
+import ProjectTaskCreateModal from "@/components/ProjectTaskCreateModal";
+import ProjectTaskEditModal from "@/components/ProjectTaskEditModal";
+import { TransitionProps } from "@mui/material/transitions";
+import AddIssueModal from "@/components/AddIssueModal";
+import EditIssueModal from "@/components/EditIssueModal";
+import AddToDoModal from "@/components/AddToDoModal";
+import TodoDetailsModal from "@/components/TodoDetailsModal";
+import { toast } from "sonner";
+import { useNavigate } from "react-router-dom";
+import { ActiveTimer } from "@/pages/ProjectTaskDetails";
+
+const Transition = forwardRef(function Transition(
+  props: TransitionProps & { children: React.ReactElement },
+  ref: React.Ref<unknown>
+) {
+  return <Slide direction="left" ref={ref} {...props} />;
+});
+
+interface AttachmentFile {
+  id: number;
+  document_file_name: string;
+  document_content_type: string;
+  document_file_size: number;
+  document_updated_at: string;
+  relation: string;
+  relation_id: number;
+  active: number;
+  changed_by: string | null;
+  added_from: string | null;
+  comments: string | null;
+  url: string;
+  document_url: string;
+}
+
+interface DailyReport {
+  id: number;
+  user_id: number;
+  journal_type: string;
+  start_date: string;
+  end_date: string;
+  description: string | null;
+  created_at: string;
+  updated_at: string;
+  report_data?: {
+    kpi?: string;
+    total_score?: number;
+    is_absent?: boolean;
+    absence_reason?: string;
+    self_rating?: number;
+    sections?: {
+      attendance?: number;
+      collaboration?: number;
+      tasks_completed?: number;
+      is_absent?: boolean;
+      self_rating?: number;
+      kpi_achievement?: number;
+      accomplishments?: number;
+      tasks_issues_todos?: number;
+      planning?: number;
+      timing?: number;
+    };
+    details?: {
+      notes?: string | null;
+      is_absent?: boolean;
+      self_rating?: number;
+    };
+    accomplishments?: {
+      items: { title: string }[];
+      attachments: any[];
+    };
+    tomorrow_plan?: { title: string }[];
+    tasks_issues?: any[];
+    past_kpis?: {
+      kpi_id: number;
+      actual_value: number | string;
+      target_value: number | string;
+      notes: string;
+    }[];
+  };
+  url: string;
+  attachments: AttachmentFile[];
+  self_rating?: number;
+  is_absent?: boolean;
+}
+
+interface AccomplishmentItem {
+  id: string;
+  text: string;
+  completed: boolean;
+  starred: boolean;
+  fromYesterday?: boolean;
+}
+
+interface DailyReportDraft {
+  reportId?: number | null;
+  accomplishments?: AccomplishmentItem[];
+  planningItems?: { id: string; text: string; starred: boolean; source_id?: number | null; source_type?: string | null }[];
+  selfRating?: number[];
+  isAbsent?: boolean;
+  absenceReason?: string;
+  kpiEntries?: { [key: number]: string };
+  selectedTasksIssues?: { [key: string]: boolean };
+  hiddenAutoIds?: string[];
+}
+
+interface ApplyDraftOptions {
+  allowEmptyLists?: boolean;
+}
+
+const cleanReportText = (value: unknown) =>
+  String(value ?? "")
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/<br\s*\/?>/gi, " ")
+    .replace(/<\/?[^>]+>/g, "")
+    .trim();
+
+const getReportItemText = (item: any) =>
+  cleanReportText(typeof item === "string" ? item : item?.title ?? item?.text);
+
+const getReportDateKey = (date: unknown) => cleanReportText(date).slice(0, 10);
+
+const getNonEmptyReportItems = (
+  items: any[] | { items?: any[] } | undefined | null
+) => {
+  const sourceItems = Array.isArray(items)
+    ? items
+    : Array.isArray(items?.items)
+      ? items.items
+      : [];
+
+  return sourceItems.filter((item) => getReportItemText(item) !== "");
+};
+
+const normalizeReportForUi = (report: DailyReport): DailyReport => {
+  if (!report?.report_data) return report;
+  const accomplishments = report.report_data.accomplishments as any;
+  const normalizedAccomplishments = accomplishments
+    ? {
+      ...(Array.isArray(accomplishments)
+        ? { attachments: [] }
+        : accomplishments),
+      items: getNonEmptyReportItems(accomplishments).map((item: any) => ({
+        ...(typeof item === "object" && item !== null ? item : {}),
+        title: getReportItemText(item),
+      })),
+    }
+    : accomplishments;
+
+  return {
+    ...report,
+    report_data: {
+      ...report.report_data,
+      accomplishments: normalizedAccomplishments,
+      tomorrow_plan: getNonEmptyReportItems(
+        report.report_data.tomorrow_plan
+      ).map((item: any) => ({
+        ...(typeof item === "object" && item !== null ? item : {}),
+        title: getReportItemText(item),
+      })),
+    },
+  };
+};
+
+const isReportBackedDraft = (draft: DailyReportDraft | null) =>
+  Boolean(draft?.reportId) ||
+  Boolean(
+    draft?.accomplishments?.some((item) =>
+      String(item.id).startsWith("fetched-")
+    )
+  ) ||
+  Boolean(
+    draft?.planningItems?.some((item) =>
+      String(item.id).startsWith("fetched-")
+    )
+  );
+
+const hasMeaningfulDraftData = (draft: DailyReportDraft | null) => {
+  if (!draft) return false;
+  const hasAccomplishments = getNonEmptyReportItems(draft.accomplishments).length > 0;
+  const hasPlanning = getNonEmptyReportItems(draft.planningItems).length > 0;
+  const hasKpis = Object.values(draft.kpiEntries ?? {}).some(
+    (value) => cleanReportText(value) !== ""
+  );
+  const hasSelectedTasks = Object.values(draft.selectedTasksIssues ?? {}).some(Boolean);
+  const hasCustomRating =
+    Array.isArray(draft.selfRating) && draft.selfRating.some((value) => value !== 2);
+
+  return (
+    hasAccomplishments ||
+    hasPlanning ||
+    hasKpis ||
+    hasSelectedTasks ||
+    hasCustomRating ||
+    draft.isAbsent === true ||
+    cleanReportText(draft.absenceReason) !== ""
+  );
+};
+
+const BusinessCompassDailyReport: React.FC = () => {
+  const navigate = useNavigate();
+  const now = new Date();
+  const [selectedDate, setSelectedDate] = useState(now.getDate().toString());
+  const [startDate, setStartDate] = useState(now.toLocaleDateString("en-CA"));
+  const [isBannerVisible, setIsBannerVisible] = useState(true);
+  const [isBannerExpanded, setIsBannerExpanded] = useState(false);
+  const [selfRating, setSelfRating] = useState([2]);
+  const [isAbsent, setIsAbsent] = useState(false);
+  const [absenceReason, setAbsenceReason] = useState("");
+  const [isDetailedScoreExpanded, setIsDetailedScoreExpanded] = useState(false);
+  const [isScoreInfoExpanded, setIsScoreInfoExpanded] = useState(false);
+  const [selectedMonth, setSelectedMonth] = useState(
+    now.toLocaleString("default", { month: "long" })
+  );
+  const [selectedYear, setSelectedYear] = useState(
+    now.getFullYear().toString()
+  );
+  const [accomplishments, setAccomplishments] = useState<AccomplishmentItem[]>(
+    []
+  );
+  const [planningItems, setPlanningItems] = useState<
+    { id: string; text: string; starred: boolean; source_id?: number | null; source_type?: string | null; fromWeeklyPlan?: boolean; originalData?: any }[]
+  >([]);
+  const [uploadedFiles, setUploadedFiles] = useState<
+    {
+      id: string;
+      name: string;
+      size: string;
+      type: string;
+      base64?: string;
+      file?: File;
+    }[]
+  >([]);
+  const [reportAttachments, setReportAttachments] = useState<AttachmentFile[]>(
+    []
+  );
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const closureFileInputRef = useRef<HTMLInputElement>(null);
+  const [isAddTaskModalOpen, setIsAddTaskModalOpen] = useState(false);
+  const [openTaskModal, setOpenTaskModal] = useState(false);
+  const [openIssueModal, setOpenIssueModal] = useState(false);
+  const [openTodoModal, setOpenTodoModal] = useState(false);
+  const [isEditTaskModalOpen, setIsEditTaskModalOpen] = useState(false);
+  const [editTaskData, setEditTaskData] = useState<any>(null);
+  const [isEditIssueModalOpen, setIsEditIssueModalOpen] = useState(false);
+  const [editIssueData, setEditIssueData] = useState<any>(null);
+  const [isEditTodoModalOpen, setIsEditTodoModalOpen] = useState(false);
+  const [editTodoData, setEditTodoData] = useState<any>(null);
+  const [taskIssueMenuAnchor, setTaskIssueMenuAnchor] =
+    useState<null | HTMLElement>(null);
+  const [planningMenuAnchor, setPlanningMenuAnchor] =
+    useState<null | HTMLElement>(null);
+  const [preFillDate, setPreFillDate] = useState<string | null>(null);
+  const [showClosureModal, setShowClosureModal] = useState(false);
+  const [closureItem, setClosureItem] = useState<any>(null);
+  const [closureRemarks, setClosureRemarks] = useState("");
+  const [closureAttachments, setClosureAttachments] = useState<any[]>([]);
+  const [isClosureSubmitting, setIsClosureSubmitting] = useState(false);
+  const [isOverdueModalOpen, setIsOverdueModalOpen] = useState(false);
+  const [overdueItemId, setOverdueItemId] = useState<string | null>(null);
+  const [isOverdueLoading, setIsOverdueLoading] = useState(false);
+  const [overdueReason, setOverdueReason] = useState("");
+  const [isDetailsModalOpen, setIsDetailsModalOpen] = useState(false);
+  const [selectedTodo, setSelectedTodo] = useState<any>(null);
+  const [isPauseModalOpen, setIsPauseModalOpen] = useState(false);
+  const [pauseTaskId, setPauseTaskId] = useState<number | null>(null);
+  const [isPauseLoading, setIsPauseLoading] = useState(false);
+  const [pendingPlayTaskId, setPendingPlayTaskId] = useState<number | null>(null);
+  const [pendingPauseTaskId, setPendingPauseTaskId] = useState<number | null>(null);
+  const [playingTaskIds, setPlayingTaskIds] = useState<Set<number>>(new Set());
+  const [pendingReopenItem, setPendingReopenItem] = useState<any>(null);
+  const [reopenReason, setReopenReason] = useState("");
+  const [isReopenLoading, setIsReopenLoading] = useState(false);
+
+  const baseUrl = localStorage.getItem("baseUrl");
+  const token = localStorage.getItem("token");
+  const [mergedTasksIssues, setMergedTasksIssues] = useState<any[]>([]);
+  const [selectedTasksIssues, setSelectedTasksIssues] = useState<{
+    [key: string]: boolean;
+  }>({});
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [hiddenAutoIds, setHiddenAutoIds] = useState<Set<string>>(new Set());
+  const [autoStarredIds, setAutoStarredIds] = useState<Set<string>>(new Set());
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
+  const [pendingConfirmAction, setPendingConfirmAction] = useState<{ fn: () => void; label: string } | null>(null);
+
+  const [currentTasksPage, setCurrentTasksPage] = useState(1);
+  const [currentIssuesPage, setCurrentIssuesPage] = useState(1);
+  const [hasMoreTasks, setHasMoreTasks] = useState(true);
+  const [hasMoreIssues, setHasMoreIssues] = useState(true);
+  const [todosData, setTodosData] = useState<any>(null);
+  const [todosLoading, setTodosLoading] = useState(false);
+  const [tomorrowScheduledItems, setTomorrowScheduledItems] = useState<any[]>([]);
+  const [tomorrowScheduledLoading, setTomorrowScheduledLoading] = useState(false);
+  const [tomorrowFetchDone, setTomorrowFetchDone] = useState(false);
+  const [yesterdaySourceIds, setYesterdaySourceIds] = useState<Set<string>>(new Set());
+
+  const user =
+    typeof localStorage !== "undefined"
+      ? JSON.parse(localStorage.getItem("user") || "{}")
+      : {};
+  const userId = user?.id;
+
+  // Fetch todos with same date and completed filter as tasks and issues
+
+  const fetchTasks = async () => {
+    if (!baseUrl || !token || !userId) return;
+
+    try {
+      // Reset pagination for fresh fetch
+      setCurrentTasksPage(1);
+      // Tasks are fetched via the useTasks hook with currentTasksPage
+    } catch (error) {
+      console.error("Error fetching tasks:", error);
+    }
+  };
+
+  const fetchIssues = async () => {
+    if (!baseUrl || !token || !userId) return;
+
+    try {
+      // Reset pagination for fresh fetch
+      setCurrentIssuesPage(1);
+      // Issues are fetched via the useIssues hook with currentIssuesPage
+    } catch (error) {
+      console.error("Error fetching issues:", error);
+    }
+  };
+
+  const fetchTodos = async () => {
+    if (!baseUrl || !token || !userId) return;
+
+    try {
+      setTodosLoading(true);
+      // Build query parameters for todos - filter by date and include both open and completed
+      const queryParams = new URLSearchParams();
+      queryParams.append("q[user_id_eq]", userId.toString());
+      queryParams.append("for_date", startDate);
+
+      const url = `https://${baseUrl}/todos.json?${queryParams.toString()}`;
+      const response = await axios.get(url, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+
+      setTodosData(response.data);
+    } catch (error) {
+      console.error("Error fetching todos:", error);
+      setTodosData(null);
+    } finally {
+      setTodosLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchTodos();
+  }, [startDate, baseUrl, token, userId]);
+
+  const getNextWorkingDay = (dateStr: string): string => {
+    const [y, m, d] = dateStr.split("-").map(Number);
+    const date = new Date(y, m - 1, d);
+    date.setDate(date.getDate() + 1);
+    while (date.getDay() === 0 || date.getDay() === 6) {
+      date.setDate(date.getDate() + 1);
+    }
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  };
+
+  const fetchTomorrowScheduled = async (forDate: string) => {
+    if (!baseUrl || !token || !userId) return;
+    setTomorrowFetchDone(false);
+    setTomorrowScheduledLoading(true);
+    try {
+      const nextDay = getNextWorkingDay(forDate);
+
+      const tasksParams = new URLSearchParams({
+        "q[target_date_eq]": nextDay,
+        "q[responsible_person_id_eq]": userId.toString(),
+      });
+      const issuesParams = new URLSearchParams({
+        "q[end_date_eq]": nextDay,
+        "q[responsible_person_id_eq]": userId.toString(),
+      });
+      const todosParams = new URLSearchParams({
+        "q[user_id_eq]": userId.toString(),
+        "q[target_date_eq]": nextDay,
+      });
+
+      const headers = { Authorization: `Bearer ${token}` };
+      const [tasksRes, issuesRes, todosRes] = await Promise.allSettled([
+        axios.get(`https://${baseUrl}/task_managements.json?${tasksParams}`, { headers }),
+        axios.get(`https://${baseUrl}/issues.json?${issuesParams}`, { headers }),
+        axios.get(`https://${baseUrl}/todos.json?${todosParams}`, { headers }),
+      ]);
+
+      const tasks =
+        tasksRes.status === "fulfilled"
+          ? (tasksRes.value.data?.task_managements ||
+            tasksRes.value.data?.data?.task_managements ||
+            [])
+          : [];
+      const issues =
+        issuesRes.status === "fulfilled"
+          ? (issuesRes.value.data?.issues || [])
+          : [];
+      const todos =
+        todosRes.status === "fulfilled"
+          ? (todosRes.value.data?.todos || [])
+          : [];
+
+      const isCompleted = (status: string) =>
+        status === "completed" || status === "closed" || status === "done";
+
+      const combined = [
+        ...tasks
+          .filter((t: any) => !isCompleted(t.status))
+          .map((t: any) => ({
+            id: `task-${t.id}`,
+            title: t.title || t.name || "",
+            type: "task" as const,
+            priority: t.priority || null,
+            originalData: t,
+          })),
+        ...issues
+          .filter((i: any) => !isCompleted(i.status))
+          .map((i: any) => ({
+            id: `issue-${i.id}`,
+            title: i.title || "",
+            type: "issue" as const,
+            priority: i.priority || null,
+            originalData: i,
+          })),
+        ...todos
+          .filter((t: any) => !isCompleted(t.status))
+          .map((t: any) => ({
+            id: `todo-${t.id}`,
+            title: t.title || "",
+            type: "todo" as const,
+            priority: t.priority || null,
+            originalData: t,
+          })),
+      ].filter((item) => item.title.trim() !== "");
+
+      setTomorrowScheduledItems(combined);
+    } catch (err) {
+      console.error("Failed to fetch tomorrow's scheduled items:", err);
+      setTomorrowScheduledItems([]);
+    } finally {
+      setTomorrowScheduledLoading(false);
+      setTomorrowFetchDone(true);
+    }
+  };
+
+  useEffect(() => {
+    fetchTomorrowScheduled(startDate);
+  }, [startDate, baseUrl, token, userId]);
+
+  const buildDraftStorageKey = React.useCallback(
+    (date: string, draftUserId: string | number | null | undefined = userId) =>
+      `business-compass-daily-report-draft:${draftUserId || "guest"}:${date}`,
+    [userId]
+  );
+  const draftStorageKey = useMemo(
+    () => buildDraftStorageKey(startDate),
+    [buildDraftStorageKey, startDate]
+  );
+  const canPersistDraftRef = useRef(false);
+  const draftDirtyRef = useRef(false);
+  const deletedReportIdsRef = useRef<Set<number>>(new Set());
+  const deletedReportDatesRef = useRef<Set<string>>(new Set());
+
+  const markDraftDirty = React.useCallback(() => {
+    draftDirtyRef.current = true;
+    canPersistDraftRef.current = true;
+  }, []);
+
+  const getStoredDraft = React.useCallback(
+    (key = draftStorageKey): DailyReportDraft | null => {
+      try {
+        const rawDraft = localStorage.getItem(key);
+        return rawDraft ? JSON.parse(rawDraft) : null;
+      } catch {
+        return null;
+      }
+    },
+    [draftStorageKey]
+  );
+
+  const clearStoredDraft = React.useCallback((key = draftStorageKey) => {
+    localStorage.removeItem(key);
+  }, [draftStorageKey]);
+
+  const clearStoredDraftsForDate = React.useCallback(
+    (date: string) => {
+      const dateKey = getReportDateKey(date);
+      const draftPrefix = "business-compass-daily-report-draft:";
+
+      [
+        buildDraftStorageKey(dateKey),
+        buildDraftStorageKey(dateKey, userId),
+        buildDraftStorageKey(dateKey, "guest"),
+      ].forEach((key) => localStorage.removeItem(key));
+
+      for (let i = localStorage.length - 1; i >= 0; i -= 1) {
+        const key = localStorage.key(i);
+        if (
+          key?.startsWith(draftPrefix) &&
+          getReportDateKey(key.split(":").pop()) === dateKey
+        ) {
+          localStorage.removeItem(key);
+        }
+      }
+    },
+    [buildDraftStorageKey, userId]
+  );
+
+  const isLocallyDeletedReport = React.useCallback((report: any) => {
+    const reportId = Number(report?.id);
+    const reportDate = getReportDateKey(report?.start_date);
+    return (
+      (Number.isFinite(reportId) && deletedReportIdsRef.current.has(reportId)) ||
+      (!!reportDate && deletedReportDatesRef.current.has(reportDate))
+    );
+  }, []);
+
+  const applyStoredDraft = React.useCallback((
+    draft: DailyReportDraft | null,
+    options: ApplyDraftOptions = {}
+  ) => {
+    if (!draft) return;
+    if (!hasMeaningfulDraftData(draft)) return;
+    const allowEmptyLists = options.allowEmptyLists ?? false;
+    if (Array.isArray(draft.accomplishments)) {
+      const cleanAccomplishments = draft.accomplishments
+        .filter((a) => cleanReportText(a.text) !== "")
+        .map((a) => ({ ...a, text: cleanReportText(a.text) }));
+      if (cleanAccomplishments.length || allowEmptyLists) {
+        setAccomplishments(cleanAccomplishments);
+      }
+    }
+    if (Array.isArray(draft.planningItems)) {
+      const cleanPlanningItems = draft.planningItems
+        .filter((p) => cleanReportText(p.text) !== "")
+        .map((p) => ({ ...p, text: cleanReportText(p.text) }));
+      if (cleanPlanningItems.length || allowEmptyLists) {
+        setPlanningItems(cleanPlanningItems);
+      }
+    }
+    if (Array.isArray(draft.selfRating)) setSelfRating(draft.selfRating);
+    if (typeof draft.isAbsent === "boolean") setIsAbsent(draft.isAbsent);
+    if (typeof draft.absenceReason === "string")
+      setAbsenceReason(draft.absenceReason);
+    if (draft.kpiEntries && typeof draft.kpiEntries === "object")
+      setKpiEntries(draft.kpiEntries);
+    if (
+      draft.selectedTasksIssues &&
+      typeof draft.selectedTasksIssues === "object"
+    ) {
+      setSelectedTasksIssues(draft.selectedTasksIssues);
+    }
+    if (Array.isArray(draft.hiddenAutoIds)) {
+      setHiddenAutoIds(new Set(draft.hiddenAutoIds));
+    }
+  }, []);
+
+  const applyDraftForMissingReport = React.useCallback(() => {
+    const draft = getStoredDraft();
+    if (!draft) return;
+    if (isReportBackedDraft(draft)) {
+      clearStoredDraft();
+      return;
+    }
+    applyStoredDraft(draft, { allowEmptyLists: true });
+  }, [applyStoredDraft, clearStoredDraft, getStoredDraft]);
+
+  const myIssuesFilter = `
+  for_date=${startDate}
+  ${userId ? `&q[responsible_person_id_eq]=${userId}` : ""}
+`.replace(/\s+/g, "");
+
+  const { data: tasksData, isLoading: tasksLoading, refetch: refetchTasks } = useTasks({
+    taskType: "my",
+    page: currentTasksPage,
+    filters: {
+      "for_date": startDate,
+    },
+  });
+
+  const { data: issuesData, isLoading: issuesLoading } = useIssues({
+    baseUrl,
+    token,
+    page: currentIssuesPage,
+    filters: myIssuesFilter,
+    enabled: !!token && !!userId,
+  });
+
+  useEffect(() => {
+    const tasks =
+      tasksData?.data?.task_managements || tasksData?.task_managements || [];
+    const issues = issuesData?.issues || [];
+    const todos = todosData?.todos || [];
+
+    const tasksPagination =
+      tasksData?.data?.pagination || tasksData?.pagination;
+    const issuesPagination = issuesData?.pagination;
+
+    setHasMoreTasks(currentTasksPage < (tasksPagination?.total_pages || 1));
+    setHasMoreIssues(currentIssuesPage < (issuesPagination?.total_pages || 1));
+
+    const transformedTasks = tasks.map((task: any) => ({
+      id: `task-${task.id}`,
+      title: task.title, // <-- API mein field name "title" hai ya "name"?
+      type: "task",
+      status: task.status || "open",
+      priority: task.priority || "Medium",
+      created_at: task.created_at,
+      responsible: task.responsible_person_id,
+      originalData: task,
+    }));
+
+    const transformedIssues = issues.map((issue: any) => ({
+      id: `issue-${issue.id}`,
+      title: issue.title,
+      type: "issue",
+      status: issue.status || "open",
+      priority: issue.priority || "Medium",
+      created_at: issue.created_at,
+      responsible: issue.responsible_person_id,
+      originalData: issue,
+    }));
+
+    const transformedTodos = todos.map((todo: any) => {
+      if (todo.task_management) {
+        const task = todo.task_management;
+        return {
+          id: `task-${task.id}`,
+          title: task.title || todo.title,
+          type: "task",
+          status: task.status || "open",
+          priority: task.priority || todo.priority || "Medium",
+          created_at: task.created_at,
+          responsible: task.responsible_person_id,
+          originalData: task,
+        };
+      }
+      return {
+        id: `todo-${todo.id}`,
+        title: todo.title,
+        type: "todo",
+        status: todo.status || "open",
+        priority: todo.priority || "Medium",
+        created_at: todo.created_at,
+        responsible: todo.user_id,
+        originalData: todo,
+      };
+    });
+
+    // Deduplicate: if a todo was promoted to a task, exclude that task ID from the direct tasks list
+    const todoPromotedTaskIds = new Set(
+      transformedTodos.filter((t) => t.type === "task").map((t) => t.id)
+    );
+    const dedupedTasks = transformedTasks.filter(
+      (t: any) => !todoPromotedTaskIds.has(t.id)
+    );
+
+    const sortItems = (items: any[]) =>
+      items.sort((a, b) => {
+        const aOverdue = a.status === "overdue" ? 0 : 1;
+        const bOverdue = b.status === "overdue" ? 0 : 1;
+        if (aOverdue !== bOverdue) return aOverdue - bOverdue;
+        return (
+          new Date(b.created_at || 0).getTime() -
+          new Date(a.created_at || 0).getTime()
+        );
+      });
+
+    const newData = sortItems([...dedupedTasks, ...transformedIssues, ...transformedTodos]);
+
+    if (currentTasksPage === 1 && currentIssuesPage === 1) {
+      setMergedTasksIssues(newData);
+    } else {
+      setMergedTasksIssues((prev) => {
+        const existingIds = new Set(prev.map((item) => item.id));
+        const uniqueNewData = newData.filter(
+          (item) => !existingIds.has(item.id)
+        );
+        return sortItems([...prev, ...uniqueNewData]);
+      });
+    }
+
+    setIsLoadingMore(false);
+  }, [tasksData, issuesData, todosData, currentTasksPage, currentIssuesPage]);
+
+  useEffect(() => {
+    const completedItems: { [key: string]: boolean } = {};
+    mergedTasksIssues.forEach((item) => {
+      if (item.status === "completed" || item.status === "closed") {
+        completedItems[item.id] = true;
+      }
+    });
+    setSelectedTasksIssues(completedItems);
+  }, [mergedTasksIssues]);
+
+  // Reset auto-add tracking when the selected date changes
+  useEffect(() => {
+    setHiddenAutoIds(new Set());
+    setAutoStarredIds(new Set());
+    setYesterdaySourceIds(new Set());
+  }, [startDate]);
+
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+
+    const handleScroll = () => {
+      const { scrollTop, scrollHeight, clientHeight } = container;
+      const isNearBottom = scrollHeight - scrollTop - clientHeight < 100;
+
+      if (isNearBottom && !isLoadingMore && !tasksLoading && !issuesLoading && !todosLoading) {
+        setIsLoadingMore(true);
+        if (hasMoreTasks) setCurrentTasksPage((prev) => prev + 1);
+        if (hasMoreIssues) setCurrentIssuesPage((prev) => prev + 1);
+        if (!hasMoreTasks && !hasMoreIssues) setIsLoadingMore(false);
+      }
+    };
+
+    container.addEventListener("scroll", handleScroll);
+    return () => container.removeEventListener("scroll", handleScroll);
+  }, [isLoadingMore, tasksLoading, issuesLoading, todosLoading, hasMoreTasks, hasMoreIssues]);
+
+  const taskIssueCounts = useMemo(() => {
+    const completed = mergedTasksIssues.filter(
+      (item) => item.status === "completed" || item.status === "closed"
+    ).length;
+    const open = mergedTasksIssues.filter(
+      (item) => item.status === "open" || item.status === "reopen"
+    ).length;
+    const overdue = mergedTasksIssues.filter(
+      (item) => item.status === "overdue" || item.status === "overdued"
+    ).length;
+    const onHold = mergedTasksIssues.filter(
+      (item) => item.status === "on_hold"
+    ).length;
+    const inProgress = mergedTasksIssues.filter(
+      (item) => item.status === "in_progress"
+    ).length;
+    const tasks = mergedTasksIssues.filter((item) => item.type === "task").length;
+    const issues = mergedTasksIssues.filter((item) => item.type === "issue").length;
+    const todos = mergedTasksIssues.filter((item) => item.type === "todo").length;
+
+    return {
+      completed,
+      open,
+      overdue,
+      onHold,
+      inProgress,
+      tasks,
+      issues,
+      todos,
+      total: mergedTasksIssues.length,
+    };
+  }, [mergedTasksIssues]);
+
+  // Derive completed-today items that auto-populate Today's Accomplishments
+  const autoAddedAccomplishments = useMemo(() => {
+    return mergedTasksIssues.filter(
+      (item) =>
+        (item.status === "completed" || item.status === "closed" || item.status === "done") &&
+        !hiddenAutoIds.has(item.id) &&
+        !!(item.title || "").trim()
+    );
+  }, [mergedTasksIssues, startDate, hiddenAutoIds]);
+
+  // Filter manual accomplishments to exclude items already shown in the auto-added section.
+  // This prevents duplicates when a saved report's payload (which merged auto+manual) is reloaded.
+  const visibleAccomplishments = useMemo(() => {
+    if (autoAddedAccomplishments.length === 0) return accomplishments;
+    const autoTitles = new Set(
+      autoAddedAccomplishments.map((item) =>
+        cleanReportText(item.title || "").toLowerCase()
+      )
+    );
+    return accomplishments.filter(
+      (a) => !autoTitles.has(cleanReportText(a.text).toLowerCase())
+    );
+  }, [accomplishments, autoAddedAccomplishments]);
+
+  // Derive which task/issue IDs are already in the "Plan for Tomorrow" list
+  const addedToTomorrowIds = useMemo(() => {
+    const ids = new Set<string>();
+    mergedTasksIssues.forEach((item) => {
+      const text = cleanReportText(item.title || "").toLowerCase();
+      if (text && planningItems.some((p) => cleanReportText(p.text).toLowerCase() === text)) {
+        ids.add(item.id);
+      }
+    });
+    return ids;
+  }, [mergedTasksIssues, planningItems]);
+
+  // Next-day scheduled items deduped against manual plan entries (never in payload)
+  const dedupedTomorrowItems = useMemo(() => {
+    const manualTitles = new Set(
+      planningItems.map((p) => cleanReportText(p.text).toLowerCase())
+    );
+    return tomorrowScheduledItems.filter(
+      (item) => !manualTitles.has(cleanReportText(item.title).toLowerCase())
+    );
+  }, [planningItems, tomorrowScheduledItems]);
+
+  const [kpis, setKpis] = useState<any[]>([]);
+  const [kpiLoading, setKpiLoading] = useState(false);
+  const [kpiEntries, setKpiEntries] = useState<{ [key: number]: string }>({});
+
+  const dailyScore = useMemo(() => {
+    const kpisWithActualValues = kpis.map((kpi) => ({
+      ...kpi,
+      actual_value: kpiEntries[kpi.kpi_id] || 0,
+    }));
+    const nonEmptyAccomplishments = [
+      ...visibleAccomplishments.filter((a) => cleanReportText(a.text) !== ""),
+      ...autoAddedAccomplishments.map((item) => {
+        const autoStarKey = String(item.id);
+        const isStarred = autoStarredIds.has(autoStarKey);
+        return {
+          id: `auto-${autoStarKey}`,
+          text: item.title || "",
+          completed: true,
+          starred: isStarred,
+          star: isStarred,
+          is_starred: isStarred,
+        };
+      }),
+    ];
+    const nonEmptyPlanningItems = planningItems.filter(
+      (p) => cleanReportText(p.text) !== ""
+    );
+    return calculateLivePreviewScore(
+      kpisWithActualValues,
+      nonEmptyAccomplishments,
+      mergedTasksIssues,
+      nonEmptyPlanningItems
+    );
+  }, [kpis, kpiEntries, visibleAccomplishments, autoAddedAccomplishments, autoStarredIds, mergedTasksIssues, planningItems]);
+
+  useEffect(() => {
+    const fetchKpis = async () => {
+      try {
+        setKpiLoading(true);
+        const baseUrl = localStorage.getItem("baseUrl");
+        const token = localStorage.getItem("token");
+        if (!baseUrl || !token) return;
+
+        const response = await axios.get(
+          `https://${baseUrl}/kpis/due_entries.json?date=${startDate}&journal_type=daily`,
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+              "Content-Type": "application/json",
+            },
+          }
+        );
+
+        if (response.data?.success && response.data?.data) {
+          setKpis(response.data.data.kpis || []);
+          const entries: { [key: number]: string } = {};
+          response.data.data.kpis?.forEach((kpi: any) => {
+            if (kpi.entry?.actual_value)
+              entries[kpi.kpi_id] = kpi.entry.actual_value;
+          });
+          setKpiEntries(entries);
+        }
+      } catch (error) {
+        console.error("Error fetching KPIs:", error);
+      } finally {
+        setKpiLoading(false);
+      }
+    };
+    if (startDate) fetchKpis();
+  }, [startDate]);
+
+  const isImageFile = (fileName: string, contentType: string) => {
+    const imageExtensions = [
+      ".jpg",
+      ".jpeg",
+      ".png",
+      ".gif",
+      ".webp",
+      ".svg",
+      ".bmp",
+    ];
+    const lowerFileName = fileName.toLowerCase();
+    return (
+      contentType.startsWith("image/") ||
+      imageExtensions.some((ext) => lowerFileName.endsWith(ext))
+    );
+  };
+
+  const addAccomplishment = () => {
+    markDraftDirty();
+    setAccomplishments([
+      ...accomplishments,
+      {
+        id: Date.now().toString(),
+        text: "",
+        completed: true,
+        starred: false,
+        fromYesterday: false,
+      },
+    ]);
+  };
+
+  const removeAccomplishment = (id: string) => {
+    markDraftDirty();
+    setAccomplishments(accomplishments.filter((a) => a.id !== id));
+  };
+
+  const toggleAccomplishment = (id: string) => {
+    markDraftDirty();
+    const item = accomplishments.find((a) => a.id === id);
+    setAccomplishments(
+      accomplishments.map((a) =>
+        a.id === id ? { ...a, completed: !a.completed } : a
+      )
+    );
+    // When unchecking a manually added item, mirror it into Plan for Tomorrow
+    if (item && item.completed) {
+      const text = cleanReportText(item.text);
+      const alreadyInPlan = planningItems.some(
+        (p) => cleanReportText(p.text).toLowerCase() === text.toLowerCase()
+      );
+      if (text && !alreadyInPlan) {
+        setPlanningItems((prev) => [
+          ...prev,
+          { id: `from-accom-${id}`, text: item.text, starred: item.starred },
+        ]);
+      }
+    }
+  };
+
+  const toggleStar = (id: string) => {
+    markDraftDirty();
+    setAccomplishments(
+      accomplishments.map((a) =>
+        a.id === id ? { ...a, starred: !a.starred } : a
+      )
+    );
+  };
+
+  const addPlanningItem = () => {
+    markDraftDirty();
+    setPlanningItems([
+      ...planningItems,
+      { id: Date.now().toString(), text: "", starred: false },
+    ]);
+  };
+
+  const removePlanningItem = (id: string) => {
+    markDraftDirty();
+    setPlanningItems(planningItems.filter((p) => p.id !== id));
+  };
+
+  const togglePlanningStar = (id: string) => {
+    markDraftDirty();
+    setPlanningItems(
+      planningItems.map((p) =>
+        p.id === id ? { ...p, starred: !p.starred } : p
+      )
+    );
+  };
+
+  const updatePlanningText = (id: string, text: string) => {
+    markDraftDirty();
+    setPlanningItems(
+      planningItems.map((p) => (p.id === id ? { ...p, text } : p))
+    );
+  };
+
+  const updateAccomplishmentText = (id: string, text: string) => {
+    markDraftDirty();
+    setAccomplishments(
+      accomplishments.map((a) => (a.id === id ? { ...a, text } : a))
+    );
+  };
+
+  const transferUncheckedToTomorrow = () => {
+    markDraftDirty();
+    const unchecked = accomplishments.filter((a) => !a.completed);
+    const newPlanItems = unchecked.map((a) => ({
+      id: `transferred-${Date.now()}-${a.id}`,
+      text: a.text,
+      starred: a.starred,
+    }));
+    setPlanningItems((prev) => [...prev, ...newPlanItems]);
+    setAccomplishments((prev) => prev.filter((a) => a.completed));
+  };
+
+  const hideAutoAccomplishment = (sourceId: string) => {
+    markDraftDirty();
+    setHiddenAutoIds((prev) => new Set([...prev, sourceId]));
+  };
+
+  const addItemToTomorrow = (item: any) => {
+    const text = cleanReportText(item.title || item.text || "");
+    if (!text) return;
+    const alreadyInPlan = planningItems.some(
+      (p) => cleanReportText(p.text).toLowerCase() === text.toLowerCase()
+    );
+    if (!alreadyInPlan) {
+      const sourceId = item.originalData?.id ?? null;
+      const sourceType = item.type ?? null;
+      setPlanningItems((prev) => [
+        ...prev,
+        { id: `tomorrow-${item.id}-${Date.now()}`, text, starred: false, source_id: sourceId, source_type: sourceType, originalData: item.originalData ?? null },
+      ]);
+      markDraftDirty();
+    }
+  };
+
+  const removeItemFromTomorrow = (item: any) => {
+    const text = cleanReportText(item.title || item.text || "").toLowerCase();
+    setPlanningItems((prev) =>
+      prev.filter((p) => cleanReportText(p.text).toLowerCase() !== text)
+    );
+    markDraftDirty();
+  };
+
+  const addAllOverdueToTomorrow = () => {
+    mergedTasksIssues
+      .filter((item) => item.status === "overdue" || item.status === "overdued")
+      .forEach(addItemToTomorrow);
+  };
+
+  const triggerFileUpload = () => fileInputRef.current?.click();
+  const triggerClosureFileUpload = () => closureFileInputRef.current?.click();
+
+  const handleFileChange = async (
+    event: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const files = event.target.files;
+    if (!files) return;
+    markDraftDirty();
+    const newFiles = await Promise.all(
+      Array.from(files).map(async (file) => {
+        const base64 = await new Promise<string>((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result as string);
+          reader.readAsDataURL(file);
+        });
+        return {
+          id: Math.random().toString(36).substr(2, 9),
+          name: file.name,
+          size: (file.size / (1024 * 1024)).toFixed(2) + " MB",
+          type: file.type,
+          base64,
+          file,
+        };
+      })
+    );
+    setUploadedFiles((prev) => [...prev, ...newFiles].slice(0, 5));
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  const handleClosureFileChange = async (
+    event: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const files = event.target.files;
+    if (!files) return;
+    const newFiles = await Promise.all(
+      Array.from(files).map(async (file) => {
+        const base64 = await new Promise<string>((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result as string);
+          reader.readAsDataURL(file);
+        });
+        return {
+          id: Math.random().toString(36).substr(2, 9),
+          name: file.name,
+          size: (file.size / (1024 * 1024)).toFixed(2) + " MB",
+          type: file.type,
+          base64,
+          file,
+        };
+      })
+    );
+    setClosureAttachments((prev) => [...prev, ...newFiles].slice(0, 5));
+    if (closureFileInputRef.current) closureFileInputRef.current.value = "";
+  };
+
+  const handleMarkItemClosed = async () => {
+    if (!closureItem || !baseUrl || !token) return;
+    setIsClosureSubmitting(true);
+    try {
+      const userId = JSON.parse(localStorage.getItem("user") || "{}")?.id;
+      const isTask = closureItem.type === "task";
+      const isTodo = closureItem.type === "todo";
+      const urlBase = `https://${baseUrl}`;
+      const realId = closureItem.id.replace("task-", "").replace("issue-", "").replace("todo-", "");
+
+      setMergedTasksIssues((prev) =>
+        prev.map((item) =>
+          item.id === closureItem.id ? { ...item, status: "completed" } : item
+        )
+      );
+      markDraftDirty();
+      setSelectedTasksIssues((prev) => ({ ...prev, [closureItem.id]: true }));
+
+      const formDataToSend = new FormData();
+      if (isTask) {
+        formDataToSend.append("task_management[status]", "completed");
+        closureAttachments.forEach((attachment) =>
+          formDataToSend.append(
+            `task_management[attachments][]`,
+            attachment.file
+          )
+        );
+        await axios.put(
+          `${urlBase}/task_managements/${realId}.json`,
+          formDataToSend,
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+      } else if (isTodo) {
+        // Handle todo completion
+        await axios.put(`${urlBase}/todos/${realId}.json`,
+          { todo: { status: "completed" } },
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+      } else {
+        formDataToSend.append("issue[status]", "completed");
+        closureAttachments.forEach((attachment) =>
+          formDataToSend.append(`issue[attachments][]`, attachment.file)
+        );
+        await axios.put(`${urlBase}/issues/${realId}.json`, formDataToSend, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+      }
+
+      if (closureRemarks.trim()) {
+        await axios.post(
+          `${urlBase}/comments.json`,
+          {
+            comment: {
+              body: `Closure Remarks: ${closureRemarks}`,
+              commentable_id: realId,
+              commentable_type: isTask ? "TaskManagement" : isTodo ? "Todo" : "Issue",
+              commentor_id: userId,
+              active: true,
+            },
+          },
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+      }
+
+      setShowClosureModal(false);
+      setClosureRemarks("");
+      setClosureAttachments([]);
+      setClosureItem(null);
+      setCurrentTasksPage(1);
+      setCurrentIssuesPage(1);
+    } catch (error) {
+      console.error("Error marking item as closed:", error);
+      setMergedTasksIssues((prev) =>
+        prev.map((item) =>
+          item.id === closureItem.id
+            ? { ...item, status: closureItem.status }
+            : item
+        )
+      );
+    } finally {
+      setIsClosureSubmitting(false);
+    }
+  };
+
+  const fmtDate = (d?: string) => {
+    if (!d) return null;
+    const dt = new Date(d);
+    return `${String(dt.getDate()).padStart(2, "0")}/${String(dt.getMonth() + 1).padStart(2, "0")}/${dt.getFullYear()}`;
+  };
+  const fmtHours = (h?: number) => {
+    if (!h) return null;
+    if (h < 1) return `${Math.round(h * 60)}m`;
+    const wh = Math.floor(h); const m = Math.round((h - wh) * 60);
+    return m > 0 ? `${wh}h ${m}m` : `${wh}h`;
+  };
+  const getOverdueLabel = (targetDate?: string) => {
+    if (!targetDate) return null;
+    const now = new Date(); const end = new Date(targetDate); end.setHours(23, 59, 59, 999);
+    const diff = end.getTime() - now.getTime();
+    if (diff > 0) return null;
+    const abs = Math.abs(diff);
+    const d = Math.floor(abs / 86400000); const h = Math.floor((abs % 86400000) / 3600000); const m = Math.floor((abs % 3600000) / 60000);
+    if (d > 0) return `${d}d ${h}h overdue`;
+    if (h > 0) return `${h}h ${m}m overdue`;
+    return `${m}m overdue`;
+  };
+
+  // Check if date is overdue
+  const isDateOverdue = (dateStr: string | undefined) => {
+    if (!dateStr) return false;
+    const itemDate = new Date(dateStr);
+    const today = new Date();
+    itemDate.setHours(0, 0, 0, 0);
+    today.setHours(0, 0, 0, 0);
+    return itemDate < today;
+  };
+
+  // Handle item completion with overdue check
+  const handleCompleteItem = async (item: any) => {
+    try {
+      const isTask = item.type === "task";
+      const isTodo = item.type === "todo";
+      const urlBase = `https://${baseUrl}`;
+      const realId = item.id.replace("task-", "").replace("issue-", "").replace("todo-", "");
+      const targetDate = item.originalData?.target_date || item.originalData?.due_date;
+
+      // Check if item is overdue
+      if (isDateOverdue(targetDate)) {
+        setOverdueItemId(item.id);
+        setIsOverdueModalOpen(true);
+        return;
+      }
+
+      // Item is not overdue, complete it directly
+      setMergedTasksIssues((prev) =>
+        prev.map((i) =>
+          i.id === item.id ? { ...i, status: "completed" } : i
+        )
+      );
+      setSelectedTasksIssues((prev) => ({ ...prev, [item.id]: true }));
+
+      if (isTask) {
+        await axios.put(
+          `${urlBase}/task_managements/${realId}.json`,
+          { task_management: { status: "completed" } },
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+      } else if (isTodo) {
+        await axios.put(`${urlBase}/todos/${realId}.json`,
+          { todo: { status: "completed" } },
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+      } else {
+        await axios.put(`${urlBase}/issues/${realId}.json`,
+          { issue: { status: "completed" } },
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+      }
+
+      toast.success(`${item.type.charAt(0).toUpperCase() + item.type.slice(1)} completed successfully`);
+    } catch (error) {
+      console.error("Error completing item:", error);
+      toast.error(`Failed to complete ${item.type}`);
+      // Revert the UI change
+      setMergedTasksIssues((prev) =>
+        prev.map((i) =>
+          i.id === item.id ? { ...i, status: item.status } : i
+        )
+      );
+    }
+  };
+
+  const handleRevertToOpen = async (item: any, reason: string) => {
+    const realId = item.id.replace("task-", "").replace("issue-", "").replace("todo-", "");
+    const urlBase = `https://${baseUrl}`;
+    const isTask = item.type === "task";
+    const isTodo = item.type === "todo";
+    const userId = JSON.parse(localStorage.getItem("user") || "{}")?.id;
+
+    setMergedTasksIssues((prev) =>
+      prev.map((i) => i.id === item.id ? { ...i, status: "open" } : i)
+    );
+    setSelectedTasksIssues((prev) => ({ ...prev, [item.id]: false }));
+
+    try {
+      if (isTask) {
+        await axios.put(`${urlBase}/task_managements/${realId}.json`,
+          { task_management: { status: "open" } },
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+        if (reason.trim()) {
+          await axios.post(`${urlBase}/comments.json`,
+            { comment: { body: `Reopened: ${reason}`, commentable_id: Number(realId), commentable_type: "TaskManagement", commentor_id: userId } },
+            { headers: { Authorization: `Bearer ${token}` } }
+          );
+        }
+      } else if (isTodo) {
+        await axios.put(`${urlBase}/todos/${realId}.json`,
+          { todo: { status: "open" } },
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+      } else {
+        await axios.put(`${urlBase}/issues/${realId}.json`,
+          { issue: { status: "open" } },
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+        if (reason.trim()) {
+          await axios.post(`${urlBase}/comments.json`,
+            { comment: { body: `Reopened: ${reason}`, commentable_id: Number(realId), commentable_type: "Issue", commentor_id: userId } },
+            { headers: { Authorization: `Bearer ${token}` } }
+          );
+        }
+      }
+      toast.success(`${item.type.charAt(0).toUpperCase() + item.type.slice(1)} marked as open`);
+    } catch (error) {
+      console.error("Error reverting status:", error);
+      toast.error(`Failed to revert ${item.type}`);
+      setMergedTasksIssues((prev) =>
+        prev.map((i) => i.id === item.id ? { ...i, status: item.status } : i)
+      );
+    }
+  };
+
+  // Handle overdue reason submission
+  const handleOverdueReasonSubmit = async (reason: string) => {
+    if (!overdueItemId) return;
+
+    setIsOverdueLoading(true);
+    try {
+      const item = mergedTasksIssues.find(i => i.id === overdueItemId);
+      if (!item) return;
+
+      const isTask = item.type === "task";
+      const isTodo = item.type === "todo";
+      const urlBase = `https://${baseUrl}`;
+      const realId = item.id.replace("task-", "").replace("issue-", "").replace("todo-", "");
+      const userId = JSON.parse(localStorage.getItem("user") || "{}")?.id;
+
+      // Complete the item
+      setMergedTasksIssues((prev) =>
+        prev.map((i) =>
+          i.id === item.id ? { ...i, status: "completed" } : i
+        )
+      );
+      setSelectedTasksIssues((prev) => ({ ...prev, [item.id]: true }));
+
+      if (isTask) {
+        await axios.put(
+          `${urlBase}/task_managements/${realId}.json`,
+          { task_management: { status: "completed" } },
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+      } else if (isTodo) {
+        await axios.put(`${urlBase}/todos/${realId}.json`,
+          { todo: { status: "completed" } },
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+      } else {
+        await axios.put(`${urlBase}/issues/${realId}.json`,
+          { issue: { status: "completed" } },
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+      }
+
+      // Save overdue reason as comment
+      await axios.post(
+        `${urlBase}/comments.json`,
+        {
+          comment: {
+            body: `Overdue reason: ${reason}`,
+            commentable_id: realId,
+            commentable_type: isTask ? "TaskManagement" : isTodo ? "Todo" : "Issue",
+            commentor_id: userId,
+            active: true,
+          },
+        },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+
+      toast.success(`${item.type.charAt(0).toUpperCase() + item.type.slice(1)} completed with overdue reason`);
+      setIsOverdueModalOpen(false);
+      setOverdueItemId(null);
+      setOverdueReason("");
+    } catch (error) {
+      console.error("Error submitting overdue reason:", error);
+      toast.error("Failed to complete item");
+    } finally {
+      setIsOverdueLoading(false);
+    }
+  };
+
+  const handlePlayTask = async (taskId: number) => {
+    setPlayingTaskIds((prev) => new Set(prev).add(taskId));
+    try {
+      await axios.put(
+        `https://${baseUrl}/task_managements/${taskId}/update_status.json`,
+        { status: "started" },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      toast.success("Task started successfully");
+      refetchTasks();
+    } catch (error) {
+      console.error("Failed to start task:", error);
+      toast.error("Failed to start task");
+    } finally {
+      setPlayingTaskIds((prev) => { const next = new Set(prev); next.delete(taskId); return next; });
+    }
+  };
+
+  const handlePauseTaskSubmit = async (reason: string, taskId: number) => {
+    if (!taskId) return;
+    setIsPauseLoading(true);
+    try {
+      await axios.put(
+        `https://${baseUrl}/task_managements/${taskId}/update_status.json`,
+        { status: "stopped" },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      await axios.post(
+        `https://${baseUrl}/comments.json`,
+        {
+          comment: {
+            body: `Paused with reason: ${reason}`,
+            commentable_id: taskId,
+            commentable_type: "TaskManagement",
+            commentor_id: JSON.parse(localStorage.getItem("user") || "{}")?.id,
+            active: true,
+          },
+        },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      toast.success("Task paused successfully");
+      setIsPauseModalOpen(false);
+      setPauseTaskId(null);
+      refetchTasks();
+    } catch (error) {
+      console.error("Failed to pause task:", error);
+      toast.error(`Failed to pause task: ${error?.response?.data?.error || error?.message || "Server error"}`);
+    } finally {
+      setIsPauseLoading(false);
+    }
+  };
+
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitSuccess, setSubmitSuccess] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [currentReportId, setCurrentReportId] = useState<number | null>(null);
+  const [reportsList, setReportsList] = useState<DailyReport[]>([]);
+  const [isHistoryLoading, setIsHistoryLoading] = useState(false);
+  const [activeTab, setActiveTab] = useState("submit");
+
+  const resetReportFormState = React.useCallback(() => {
+    canPersistDraftRef.current = false;
+    draftDirtyRef.current = false;
+    setCurrentReportId(null);
+    setAccomplishments([]);
+    setPlanningItems([]);
+    setUploadedFiles([]);
+    setReportAttachments([]);
+    setSelectedTasksIssues({});
+    setKpiEntries({});
+    setIsAbsent(false);
+    setAbsenceReason("");
+    setSelfRating([2]);
+    setSubmitError(null);
+    setSubmitSuccess(false);
+    setHiddenAutoIds(new Set());
+  }, []);
+
+  const [viewStartDate, setViewStartDate] = useState(() => {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() - 6);
+    return d;
+  });
+
+  const days = React.useMemo(() => {
+    const result = [];
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const date = new Date(viewStartDate);
+    for (let i = 0; i < 9; i++) {
+      const dateStr = date.toLocaleDateString("en-CA");
+      const isToday = date.getTime() === today.getTime();
+      const isPast = date.getTime() < today.getTime();
+      const isFuture = date.getTime() > today.getTime();
+      const isWeekend = date.getDay() === 0 || date.getDay() === 6;
+      const report = reportsList.find(
+        (r) =>
+          getReportDateKey(r.start_date) === dateStr &&
+          !isLocallyDeletedReport(r)
+      );
+      let type: "filled" | "missed" | "holiday" | "upcoming" = "upcoming";
+      let status = "";
+      if (report) {
+        type = "filled";
+        status = report.report_data?.total_score
+          ? `+${report.report_data.total_score}`
+          : "Done";
+      } else if (isWeekend) {
+        type = "holiday";
+        status = "Holiday";
+      } else if (isPast || isToday) {
+        type = "missed";
+        status = isToday ? "Today" : "Miss";
+      } else {
+        type = "upcoming";
+        status = "";
+      }
+      result.push({
+        day: date.toLocaleString("default", { weekday: "short" }),
+        date: date.getDate().toString(),
+        fullDate: dateStr,
+        status,
+        type,
+        actualDate: new Date(date),
+        isFuture,
+      });
+      date.setDate(date.getDate() + 1);
+    }
+    return result;
+  }, [viewStartDate, reportsList, isLocallyDeletedReport]);
+
+  const handlePrevWeek = () => {
+    const newDate = new Date(viewStartDate);
+    newDate.setDate(newDate.getDate() - 7);
+    setViewStartDate(newDate);
+    const midWeek = new Date(newDate);
+    midWeek.setDate(midWeek.getDate() + 3);
+    setSelectedMonth(midWeek.toLocaleString("default", { month: "long" }));
+    setSelectedYear(midWeek.getFullYear().toString());
+  };
+
+  const handleNextWeek = () => {
+    const newDate = new Date(viewStartDate);
+    newDate.setDate(newDate.getDate() + 7);
+    const maxStartDate = new Date();
+    maxStartDate.setHours(0, 0, 0, 0);
+    maxStartDate.setDate(maxStartDate.getDate() - 6);
+    const nextStartDate =
+      newDate.getTime() > maxStartDate.getTime() ? maxStartDate : newDate;
+    setViewStartDate(nextStartDate);
+    const midWeek = new Date(nextStartDate);
+    midWeek.setDate(midWeek.getDate() + 3);
+    setSelectedMonth(midWeek.toLocaleString("default", { month: "long" }));
+    setSelectedYear(midWeek.getFullYear().toString());
+  };
+
+  const handleSelectDate = (item: any) => {
+    setSelectedDate(item.date);
+    setStartDate(item.fullDate);
+    setSelectedMonth(
+      item.actualDate.toLocaleString("default", { month: "long" })
+    );
+    setSelectedYear(item.actualDate.getFullYear().toString());
+
+    const selectedDateKey = getReportDateKey(item.fullDate);
+    if (deletedReportDatesRef.current.has(selectedDateKey)) {
+      clearStoredDraftsForDate(selectedDateKey);
+      resetReportFormState();
+      return;
+    }
+
+    const report = reportsList.find(
+      (r) =>
+        getReportDateKey(r.start_date) === selectedDateKey &&
+        !isLocallyDeletedReport(r)
+    );
+
+    // Get previous day's plan regardless of if today's report exists
+    const prevDate = new Date(item.actualDate);
+    prevDate.setDate(prevDate.getDate() - 1);
+    const prevDateStr = prevDate.toLocaleDateString("en-CA");
+    const prevReport = reportsList.find(
+      (r) =>
+        getReportDateKey(r.start_date) === getReportDateKey(prevDateStr) &&
+        !isLocallyDeletedReport(r)
+    );
+
+    let carriedPlanItems: AccomplishmentItem[] = [];
+    const previousPlanItems = getNonEmptyReportItems(
+      prevReport?.report_data?.tomorrow_plan
+    );
+    if (previousPlanItems.length) {
+      carriedPlanItems = previousPlanItems
+        .map((p: any, idx: number) => ({
+          id: `carried-${idx}-${Date.now()}`,
+          text: getReportItemText(p),
+          completed: false,
+          starred: false,
+          fromYesterday: true,
+        }));
+    }
+
+    if (report && report.id) {
+      setCurrentReportId(report.id);
+
+      let currentAccomplishments: AccomplishmentItem[] = [];
+      if (report.report_data?.accomplishments?.items) {
+        currentAccomplishments = getNonEmptyReportItems(
+          report.report_data.accomplishments.items
+        )
+          .map((ach: any, idx: number) => ({
+            id: `fetched-ach-${idx}`,
+            text: getReportItemText(ach),
+            completed: true,
+            starred: false,
+            fromYesterday: false,
+          }));
+      }
+
+      // Merge existing accomplishments with carried items to prevent overwriting
+      const existingTexts = new Set(
+        currentAccomplishments.map((a) => a.text.toLowerCase().trim())
+      );
+      const newCarried = carriedPlanItems.filter(
+        (cp) => !existingTexts.has(cp.text.toLowerCase().trim())
+      );
+
+      setAccomplishments([...currentAccomplishments, ...newCarried]);
+
+      if (report.attachments?.length) {
+        setReportAttachments(report.attachments);
+      } else {
+        setReportAttachments([]);
+      }
+
+      if (report.report_data?.tomorrow_plan) {
+        setPlanningItems(
+          getNonEmptyReportItems(report.report_data.tomorrow_plan)
+            .map((p: any, idx: number) => ({
+              id: `fetched-plan-${idx}`,
+              text: getReportItemText(p),
+              starred: p.is_starred ?? false,
+              ...(p.source_id != null ? { source_id: p.source_id, source_type: p.source_type } : {}),
+            }))
+        );
+      } else {
+        setPlanningItems([]);
+      }
+
+      if (report.report_data?.past_kpis) {
+        const entries: { [key: number]: string } = {};
+        report.report_data.past_kpis.forEach((kpiEntry: any) => {
+          entries[kpiEntry.kpi_id] = kpiEntry.actual_value.toString();
+        });
+        setKpiEntries(entries);
+      } else {
+        setKpiEntries({});
+      }
+
+      if (report.is_absent !== undefined) setIsAbsent(report.is_absent);
+      if (report.description) setAbsenceReason(report.description);
+      if (report.self_rating !== undefined) setSelfRating([report.self_rating]);
+      setSelectedTasksIssues({});
+    } else {
+      setCurrentReportId(null);
+      setUploadedFiles([]);
+      setReportAttachments([]);
+      setPlanningItems([]);
+      setKpiEntries({});
+      setSelectedTasksIssues({});
+      setIsAbsent(false);
+      setAbsenceReason("");
+      setSelfRating([2]);
+
+      // No report today, just load carried items
+      setAccomplishments(carriedPlanItems);
+    }
+  };
+
+  const nextDayLabel = React.useMemo(() => {
+    try {
+      const dateObj = new Date(
+        `${selectedDate} ${selectedMonth} ${selectedYear}`
+      );
+      if (isNaN(dateObj.getTime())) return "";
+      const nextDay = new Date(dateObj);
+      nextDay.setDate(nextDay.getDate() + 1);
+      if (nextDay.getDay() === 0) nextDay.setDate(nextDay.getDate() + 1);
+      return nextDay.toLocaleDateString("en-GB", {
+        weekday: "short",
+        day: "numeric",
+        month: "short",
+      });
+    } catch (e) {
+      return "";
+    }
+  }, [selectedDate, selectedMonth, selectedYear]);
+
+  // Get next day's date in YYYY-MM-DD format for APIs
+  const getNextDayDate = () => {
+    const nextDate = new Date(startDate);
+    nextDate.setDate(nextDate.getDate() + 1);
+    // Skip weekends for task/issue dates
+    if (nextDate.getDay() === 0) nextDate.setDate(nextDate.getDate() + 1);
+    return nextDate.toLocaleDateString("en-CA");
+  };
+
+  React.useEffect(() => {
+    canPersistDraftRef.current = false;
+    draftDirtyRef.current = false;
+  }, [draftStorageKey]);
+
+  React.useEffect(() => {
+    if (!draftDirtyRef.current) return;
+    if (!canPersistDraftRef.current) return;
+    const draft: DailyReportDraft = {
+      reportId: currentReportId,
+      accomplishments: accomplishments
+        .filter((item) => cleanReportText(item.text) !== "")
+        .map((item) => ({
+          ...item,
+          text: cleanReportText(item.text),
+        })),
+      planningItems: planningItems
+        .filter((item) => cleanReportText(item.text) !== "")
+        .map((item) => ({
+          ...item,
+          text: cleanReportText(item.text),
+        })),
+      selfRating,
+      isAbsent,
+      absenceReason,
+      kpiEntries,
+      selectedTasksIssues,
+      hiddenAutoIds: [...hiddenAutoIds],
+    };
+    localStorage.setItem(draftStorageKey, JSON.stringify(draft));
+  }, [
+    accomplishments,
+    planningItems,
+    selfRating,
+    isAbsent,
+    absenceReason,
+    kpiEntries,
+    selectedTasksIssues,
+    hiddenAutoIds,
+    draftStorageKey,
+    currentReportId,
+  ]);
+
+  React.useEffect(() => {
+    const fetchExistingReport = async () => {
+      try {
+        canPersistDraftRef.current = false;
+        const baseUrl = getBaseUrl() ?? "https://fm-uat-api.lockated.com";
+        const token = getToken();
+        if (!token) {
+          applyStoredDraft(getStoredDraft(), { allowEmptyLists: true });
+          canPersistDraftRef.current = true;
+          return;
+        }
+
+        // Safely extract year, month, and day to avoid Javascript Date UTC shift bugs
+        const [year, month, day] = startDate.split("-");
+        const prevDateObj = new Date(
+          Number(year),
+          Number(month) - 1,
+          Number(day)
+        );
+        prevDateObj.setDate(prevDateObj.getDate() - 1);
+        const prevDateStr = `${prevDateObj.getFullYear()}-${String(prevDateObj.getMonth() + 1).padStart(2, "0")}-${String(prevDateObj.getDate()).padStart(2, "0")}`;
+
+        const queryParams = new URLSearchParams();
+        queryParams.append("q[journal_type_eq]", "daily");
+        queryParams.append("q[start_date_eq]", startDate);
+        const url = `${baseUrl.replace(/\/+$/, "")}/user_journals.json?${queryParams.toString()}`;
+
+        const prevParams = new URLSearchParams();
+        prevParams.append("q[journal_type_eq]", "daily");
+        prevParams.append("q[start_date_eq]", prevDateStr);
+        const prevUrl = `${baseUrl.replace(/\/+$/, "")}/user_journals.json?${prevParams.toString()}`;
+
+        // Fetch both today's report and yesterday's report concurrently
+        const [response, prevResponse] = await Promise.all([
+          axios.get(url, {
+            headers: {
+              "Content-Type": "application/json",
+              Accept: "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+          }),
+          axios
+            .get(prevUrl, {
+              headers: {
+                "Content-Type": "application/json",
+                Accept: "application/json",
+                Authorization: `Bearer ${token}`,
+              },
+            })
+            .catch(() => null),
+        ]);
+
+        let carriedPlanItems: AccomplishmentItem[] = [];
+        if (prevResponse && prevResponse.status === 200) {
+          const prevData = prevResponse.data;
+          const prevJournals = Array.isArray(prevData)
+            ? prevData
+            : prevData.user_journals || [];
+          const prevReport = prevJournals.find(
+            (j: any) =>
+              getReportDateKey(j.start_date) === getReportDateKey(prevDateStr) &&
+              !isLocallyDeletedReport(j)
+          );
+
+          const previousPlanItems = getNonEmptyReportItems(
+            prevReport?.report_data?.tomorrow_plan
+          );
+          if (previousPlanItems.length) {
+            // Build set of yesterday source IDs for the tasks section
+            const srcIds = new Set<string>();
+            previousPlanItems.forEach((p: any) => {
+              if (p.source_id && p.source_type) {
+                srcIds.add(`${p.source_type}-${p.source_id}`);
+              }
+            });
+            if (srcIds.size > 0) setYesterdaySourceIds(srcIds);
+
+            // Only carry items WITHOUT a source_id into accomplishments
+            carriedPlanItems = previousPlanItems
+              .filter((p: any) => !p.source_id)
+              .map((p: any, idx: number) => ({
+                id: `carried-${idx}-${Date.now()}`,
+                text: getReportItemText(p),
+                completed: false,
+                starred: false,
+                fromYesterday: true,
+              }));
+          }
+        }
+
+        if (response.status === 200) {
+          const data = response.data;
+          const journals = Array.isArray(data)
+            ? data
+            : data.user_journals || [];
+          const existingReport = journals.map(normalizeReportForUi).find(
+            (j: {
+              id: number;
+              start_date: string;
+              report_data?: Record<string, unknown>;
+            }) =>
+              getReportDateKey(j.start_date) === getReportDateKey(startDate) &&
+              !isLocallyDeletedReport(j)
+          );
+
+          if (existingReport?.id) {
+            setCurrentReportId(existingReport.id);
+            if (existingReport.report_data) {
+              const rData = existingReport.report_data as any;
+
+              let currentAccomplishments: AccomplishmentItem[] = [];
+              if (rData.accomplishments?.items) {
+                currentAccomplishments = getNonEmptyReportItems(
+                  rData.accomplishments.items
+                )
+                  .map((ach: any, idx: number) => ({
+                    id: `fetched-ach-${idx}`,
+                    text: getReportItemText(ach),
+                    completed: true,
+                    starred: false,
+                    fromYesterday: false,
+                  }));
+              }
+
+              // Merge logic
+              const existingTexts = new Set(
+                currentAccomplishments.map((a) => a.text.toLowerCase().trim())
+              );
+              const newCarried = carriedPlanItems.filter(
+                (cp) => !existingTexts.has(cp.text.toLowerCase().trim())
+              );
+
+              setAccomplishments([...currentAccomplishments, ...newCarried]);
+
+              if (existingReport.attachments?.length) {
+                setReportAttachments(existingReport.attachments);
+              } else {
+                setReportAttachments([]);
+              }
+              if (rData.tomorrow_plan) {
+                setPlanningItems(
+                  getNonEmptyReportItems(rData.tomorrow_plan)
+                    .map((p: any, idx: number) => ({
+                      id: `fetched-plan-${idx}`,
+                      text: getReportItemText(p),
+                      starred: p.is_starred ?? false,
+                      ...(p.source_id != null ? { source_id: p.source_id, source_type: p.source_type } : {}),
+                    }))
+                );
+              }
+              if (rData.past_kpis) {
+                const entries: { [key: number]: string } = {};
+                rData.past_kpis.forEach((kpiEntry: any) => {
+                  entries[kpiEntry.kpi_id] = kpiEntry.actual_value.toString();
+                });
+                setKpiEntries(entries);
+              } else {
+                setKpiEntries({});
+              }
+              if (existingReport.is_absent !== undefined)
+                setIsAbsent(existingReport.is_absent);
+              if (existingReport.description)
+                setAbsenceReason(existingReport.description);
+              if (existingReport.self_rating !== undefined)
+                setSelfRating([existingReport.self_rating]);
+              setSelectedTasksIssues({});
+              applyStoredDraft(getStoredDraft());
+            }
+          } else {
+            setCurrentReportId(null);
+            setUploadedFiles([]);
+            setReportAttachments([]);
+            setKpiEntries({});
+            setSelectedTasksIssues({});
+            setIsAbsent(false);
+            setAbsenceReason("");
+            setSelfRating([2]);
+
+            // Load tomorrow_plan from a not_submitted/weekly-plan-prefilled report (id: null)
+            const weeklyTomorrowPlan = getNonEmptyReportItems(
+              existingReport?.report_data?.tomorrow_plan
+            );
+            if (weeklyTomorrowPlan.length) {
+              setPlanningItems(
+                weeklyTomorrowPlan.map((p: any, idx: number) => ({
+                  id: `weekly-plan-${idx}`,
+                  text: getReportItemText(p),
+                  starred: p.is_starred ?? p.starred ?? false,
+                  fromWeeklyPlan: true,
+                  ...(p.source_id != null
+                    ? { source_id: p.source_id, source_type: p.source_type }
+                    : {}),
+                }))
+              );
+            } else {
+              setPlanningItems([]);
+            }
+
+            // No report today, just apply carried items
+            setAccomplishments(carriedPlanItems);
+            applyDraftForMissingReport();
+          }
+        }
+      } catch (err) {
+        console.error("Failed to fetch existing report:", err);
+        applyStoredDraft(getStoredDraft(), { allowEmptyLists: true });
+      } finally {
+        canPersistDraftRef.current = true;
+      }
+    };
+    fetchExistingReport();
+  }, [
+    startDate,
+    draftStorageKey,
+    getStoredDraft,
+    applyStoredDraft,
+    applyDraftForMissingReport,
+    isLocallyDeletedReport,
+  ]);
+
+  const fetchReportsList = async () => {
+    try {
+      setIsHistoryLoading(true);
+      const baseUrl = getBaseUrl() ?? "https://fm-uat-api.lockated.com";
+      const token = getToken();
+      if (!token) return;
+
+      const queryParams = new URLSearchParams();
+      queryParams.append("q[journal_type_eq]", "daily");
+      const monthIndex =
+        new Date(`${selectedMonth} 1, ${selectedYear}`).getMonth() + 1;
+      const startDate = `${selectedYear}-${monthIndex.toString().padStart(2, "0")}-01`;
+      const lastDay = new Date(parseInt(selectedYear), monthIndex, 0).getDate();
+      const endDate = `${selectedYear}-${monthIndex.toString().padStart(2, "0")}-${lastDay.toString().padStart(2, "0")}`;
+      // queryParams.append("q[start_date_gteq]", startDate);
+      queryParams.append("q[start_date_lteq]", endDate);
+
+      const url = `${baseUrl.replace(/\/+$/, "")}/user_journals.json?${queryParams.toString()}`;
+      const response = await axios.get(url, {
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      const reports = Array.isArray(response.data)
+        ? response.data
+        : response.data?.user_journals || [];
+      setReportsList(
+        reports
+          .map(normalizeReportForUi)
+          .filter((report: DailyReport) => !isLocallyDeletedReport(report))
+      );
+    } catch (err) {
+      console.error("Failed to fetch reports history:", err);
+    } finally {
+      setIsHistoryLoading(false);
+    }
+  };
+
+  React.useEffect(() => {
+    fetchReportsList();
+  }, [selectedMonth, selectedYear, isLocallyDeletedReport]);
+
+  const handleSubmit = async () => {
+    // Only completed items should count towards submitting successfully.
+    // Use visibleAccomplishments (which excludes items already in auto-added section)
+    // to prevent duplicates in the saved payload.
+    const accomplishmentItemsPayload = [
+      ...visibleAccomplishments
+        .filter((a) => a.completed)
+        .map((a) => ({
+          title: cleanReportText(a.text),
+          star: a.starred,
+        })),
+      ...autoAddedAccomplishments.map((item) => ({
+        title: cleanReportText(item.title || ""),
+        star: autoStarredIds.has(String(item.id)),
+      })),
+    ].filter((a) => a.title !== "");
+    const manualTomorrowPlan = planningItems
+      .map((p) => ({
+        title: cleanReportText(p.text),
+        is_starred: p.starred,
+        ...(p.source_id != null ? { source_id: p.source_id, source_type: p.source_type } : {}),
+      }))
+      .filter((p) => p.title !== "");
+    const uncheckedAccomplishmentPlan = visibleAccomplishments
+      .filter((a) => !a.completed)
+      .map((a) => ({
+        title: cleanReportText(a.text),
+        is_starred: a.starred,
+      }))
+      .filter((p) => p.title !== "");
+    const tomorrowPlanPayload = [
+      ...manualTomorrowPlan,
+      ...uncheckedAccomplishmentPlan,
+    ]
+      .filter((item) => item.title.trim() !== "")
+      .filter((item, index, arr) => {
+        const key = item.title.toLowerCase();
+        return (
+          arr.findIndex(
+            (candidate) => candidate.title.toLowerCase() === key
+          ) === index
+        );
+      });
+    const finalPlanningItemsForScore = tomorrowPlanPayload.map((p, index) => ({
+      id: `submit-plan-${index}`,
+      text: p.title,
+      starred: p.is_starred,
+    }));
+    const finalAccomplishmentsForScore = accomplishmentItemsPayload.map(
+      (a, index) => ({
+        id: `submit-ach-${index}`,
+        text: a.title,
+        completed: true,
+        starred: a.star,
+      })
+    );
+    const finalDailyScore = calculateLivePreviewScore(
+      kpis.map((kpi) => ({
+        ...kpi,
+        actual_value: kpiEntries[kpi.kpi_id] || 0,
+      })),
+      finalAccomplishmentsForScore,
+      mergedTasksIssues,
+      finalPlanningItemsForScore
+    );
+
+    if (!isAbsent && accomplishmentItemsPayload.length === 0) {
+      setSubmitError(
+        "Please add and complete at least one accomplishment before submitting."
+      );
+      return;
+    }
+    if (isAbsent && !absenceReason.trim()) {
+      setSubmitError("Please provide a reason for your absence.");
+      return;
+    }
+
+    try {
+      setIsSubmitting(true);
+      setSubmitError(null);
+      setSubmitSuccess(false);
+
+      const baseUrl = getBaseUrl() ?? "https://fm-uat-api.lockated.com";
+      const token = getToken();
+
+      const payload = {
+        user_journal: {
+          journal_type: "daily",
+          start_date: startDate,
+          end_date: startDate,
+          report_date: startDate,
+          self_rating: selfRating[0],
+          is_absent: isAbsent,
+          description: isAbsent ? absenceReason : null,
+          report_data: {
+            accomplishments: {
+              // Ensure we only save items that were actually completed!
+              items: accomplishmentItemsPayload,
+              attachments: uploadedFiles.map((f) => ({
+                filename: f.name,
+                content_type: f.type,
+                base64: f.base64,
+              })),
+            },
+            tasks_issues: mergedTasksIssues
+              .filter((item) => selectedTasksIssues[item.id] === true || item.status === 'overdue' || item.status === 'in_progress')
+              .map((item) => ({
+                title:
+                  item.originalData?.title ||
+                  item.originalData?.name ||
+                  item.title ||
+                  "",
+                status: selectedTasksIssues[item.id] === true ? "completed" : item.status,
+                type: item.type,
+              })),
+            tomorrow_plan: tomorrowPlanPayload,
+            past_kpis: kpis.map((kpi) => ({
+              kpi_id: kpi.kpi_id,
+              actual_value: kpiEntries[kpi.kpi_id]
+                ? parseFloat(kpiEntries[kpi.kpi_id])
+                : 0,
+              target_value: parseFloat(kpi.target_value),
+              notes: kpi.kpi_name,
+            })),
+            // Score snapshot — same pattern as WeeklyReports
+            score_override: true,
+            total_score: Math.round(finalDailyScore.totalScore),
+            sections: {
+              kpi_achievement: finalDailyScore.kpiScore,
+              accomplishments: finalDailyScore.accomplishmentsScore,
+              tasks_issues_todos: finalDailyScore.tasksIssuesScore,
+              planning: finalDailyScore.planningScore,
+              timing: finalDailyScore.timingScore,
+            },
+          },
+        },
+      };
+
+      const queryParams = new URLSearchParams();
+      queryParams.append("q[journal_type_eq]", "daily");
+      const endpoint = currentReportId
+        ? `/user_journals/${currentReportId}.json`
+        : "/user_journals.json";
+      const method = currentReportId ? "PUT" : "POST";
+      const url = `${baseUrl.replace(/\/+$/, "")}${endpoint}?${queryParams.toString()}`;
+
+      const response = await axios({
+        method,
+        url,
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        data: payload,
+      });
+
+      if (response.status !== 200 && response.status !== 201) {
+        throw new Error(
+          `Server returned ${response.status} ${response.statusText}`
+        );
+      }
+
+      const data = response.data;
+      if (!currentReportId && data.id) setCurrentReportId(data.id);
+      deletedReportDatesRef.current.delete(getReportDateKey(startDate));
+      if (data?.id) deletedReportIdsRef.current.delete(Number(data.id));
+      draftDirtyRef.current = false;
+      canPersistDraftRef.current = false;
+      clearStoredDraftsForDate(startDate);
+      setSubmitSuccess(true);
+      fetchReportsList();
+      setTimeout(() => {
+        setSubmitSuccess(false);
+        setActiveTab("history");
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }, 1500);
+    } catch (err: unknown) {
+      console.error("Submission failed:", err);
+      setSubmitError(
+        err instanceof Error
+          ? err.message
+          : "An unexpected error occurred. Please try again."
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const badgePoints =
+    "border-0 bg-[#DA7756] px-3 py-1 text-xs text-white hover:bg-[#DA7756]";
+
+  return (
+    <div className="p-6 space-y-6 max-w-7xl mx-auto font-poppins pb-20 text-[#1a1a1a]">
+      {/* Interactive Info Banner Card */}
+      {/* {isBannerVisible && (
+        <Card
+          className={cn(
+            "bg-[#eff6ff] border-blue-200 rounded-[12px] shadow-sm overflow-hidden border transition-all duration-300",
+            isBannerExpanded ? "max-h-[1000px]" : "max-h-[80px]"
+          )}
+        >
+          <CardContent className="p-0">
+            <div
+              className="p-4 flex items-center gap-4 cursor-pointer hover:bg-blue-100/50 transition-colors"
+              onClick={() => setIsBannerExpanded(!isBannerExpanded)}
+            >
+              <div className="bg-[#2563eb] text-white p-2.5 rounded-[8px] flex items-center justify-center shadow-sm">
+                <Lightbulb size={20} />
+              </div>
+              <div className="flex-1">
+                <h4 className="font-bold text-[#1e3a8a] text-sm tracking-tight">
+                  How to Fill Your Daily Report
+                </h4>
+              </div>
+              <div className="flex items-center gap-1">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className={cn(
+                    "text-blue-500 h-8 w-8 hover:bg-blue-100 rounded-full border-none transition-transform duration-200",
+                    isBannerExpanded && "rotate-180"
+                  )}
+                >
+                  <ChevronRight size={18} className="rotate-90" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="text-gray-400 h-8 w-8 hover:bg-gray-100 rounded-full border-none"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setIsBannerVisible(false);
+                  }}
+                >
+                  <X size={18} />
+                </Button>
+              </div>
+            </div>
+
+            {isBannerExpanded && (
+              <div className="px-16 pb-6 space-y-4 animate-in fade-in slide-in-from-top-2 duration-300">
+                <div className="space-y-2">
+                  <h5 className="text-sm font-bold text-[#1e3a8a]">
+                    How to use:
+                  </h5>
+                  <ul className="space-y-2 text-xs text-[#1e3a8a]/70 font-medium list-disc pl-4">
+                    <li>
+                      Fill your daily report at the end of each workday to track
+                      accomplishments and challenges.
+                    </li>
+                    <li>
+                      Rate your day honestly (1-10) - this helps identify
+                      patterns in your productivity.
+                    </li>
+                    <li>
+                      List 3-5 key accomplishments from today and check off
+                      completed items from yesterday's plan.
+                    </li>
+                    <li>
+                      Mention challenges you faced - your manager can provide
+                      support and remove blockers.
+                    </li>
+                    <li>
+                      Plan tomorrow's priorities - this helps you start the next
+                      day with clarity.
+                    </li>
+                  </ul>
+                </div>
+                <div className="space-y-2">
+                  <h5 className="text-sm font-bold text-[#1e3a8a] flex items-center gap-2">
+                    💡 Best Practices:
+                  </h5>
+                  <ul className="space-y-2 text-xs text-[#1e3a8a]/70 font-medium">
+                    <li className="flex items-start gap-2">
+                      <span className="text-green-600 font-bold">✓</span>
+                      <span>
+                        Be specific in accomplishments - 'Completed X project'
+                        not just 'worked on projects'
+                      </span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <span className="text-green-600 font-bold">✓</span>
+                      <span>
+                        Tag team members in challenges when you need their help
+                        using @mentions
+                      </span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <span className="text-green-600 font-bold">✓</span>
+                      <span>
+                        Keep tomorrow's plan realistic - 3-5 key priorities is
+                        better than a long list
+                      </span>
+                    </li>
+                  </ul>
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )} */}
+
+      <div className="space-y-6">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <h1 className="text-3xl font-black text-[#1a1a1a] tracking-tight">
+            Daily Report
+          </h1>
+        </div>
+
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+          <TabsList className="bg-[#DA7756] p-1.5 rounded-[12px] h-auto inline-flex shadow-inner mb-6">
+            <TabsTrigger
+              value="submit"
+              className="rounded-[10px] px-8 py-2 data-[state=active]:bg-white data-[state=active]:text-[#DA7756] data-[state=active]:shadow-md bg-transparent text-white transition-all font-bold text-sm"
+            >
+              Submit Report
+            </TabsTrigger>
+            <TabsTrigger
+              value="history"
+              className="rounded-[10px] px-8 py-2 data-[state=active]:bg-white data-[state=active]:text-[#DA7756] data-[state=active]:shadow-md bg-transparent text-white transition-all font-bold text-sm"
+            >
+              Report History
+            </TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="submit" className="space-y-6 mt-0">
+            {/* Calendar Card */}
+            <Card className="rounded-[16px] border border-[#DA7756]/20 bg-[#DA7756]/10 shadow-sm overflow-hidden">
+              <CardContent className="p-8">
+                <div className="flex items-center justify-between mb-8">
+                  <div className="flex items-center gap-3">
+                    <div className="bg-blue-50 p-2 rounded-lg">
+                      <CalendarIcon size={20} className="text-blue-600" />
+                    </div>
+                    <span className="text-lg font-bold text-[#1a1a1a] tracking-tight">
+                      Daily Report for {selectedDate}{" "}
+                      {selectedMonth.slice(0, 3)}, {selectedYear}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex gap-4 overflow-x-auto pb-8 pt-2 scrollbar-none snap-x">
+                  {days.map((item, index) => (
+                    <div
+                      key={index}
+                      className={cn(
+                        "min-w-[96px] h-[110px] rounded-[16px] flex flex-col items-center justify-center gap-1.5 cursor-pointer border-2 transition-all shrink-0 snap-center shadow-sm relative group",
+                        item.isFuture &&
+                        "opacity-40 grayscale cursor-not-allowed pointer-events-none",
+                        item.type === "missed" &&
+                        "bg-[#ef4444] text-white border-[#ef4444]/20 hover:bg-[#dc2626]",
+                        item.type === "holiday" &&
+                        "bg-[#facd55] text-[#854d0e] border-[#facd55]/20 hover:bg-[#facc15]",
+                        item.type === "upcoming" &&
+                        "bg-[#f8fafc] text-[#94a3b8] border-gray-100 hover:bg-gray-100",
+                        item.type === "filled" &&
+                        "bg-[#22c55e] text-white border-[#22c55e]/20 hover:bg-[#16a34a]",
+                        selectedDate === item.date && !item.isFuture
+                          ? "ring-4 ring-blue-500/20 scale-105 z-10 text-white"
+                          : "border-transparent"
+                      )}
+                      onClick={() => !item.isFuture && handleSelectDate(item)}
+                    >
+                      <span className="text-[10px] font-black uppercase tracking-widest opacity-80">
+                        {item.day}
+                      </span>
+                      <span className="text-3xl font-black tracking-tighter">
+                        {item.date}
+                      </span>
+                      {item.status && (
+                        <Badge
+                          className={cn(
+                            "text-[9px] font-black px-2 py-0 h-5 rounded-[6px] border-none shadow-none uppercase tracking-tighter",
+                            item.type === "missed" || item.type === "filled"
+                              ? "bg-white/20 text-white"
+                              : "bg-black/10 text-[#854d0e]",
+                            selectedDate === item.date &&
+                            "bg-white/20 text-white"
+                          )}
+                        >
+                          {item.status}
+                        </Badge>
+                      )}
+                      {selectedDate === item.date && (
+                        <div className="absolute -top-1 -right-1 h-3 w-3 bg-white rounded-full border-2 border-blue-500 shadow-sm" />
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                {/* Legend */}
+                <div className="flex flex-wrap justify-center gap-x-10 gap-y-4 pt-4 border-t border-gray-50 mt-2">
+                  {[
+                    { color: "bg-[#22c55e]", label: "Filled" },
+                    { color: "bg-[#ef4444]", label: "Missed (click to fill)" },
+                    { color: "bg-[#facd55]", label: "Holiday" },
+                    {
+                      color: "bg-[#f1f5f9] border border-gray-100",
+                      label: "Upcoming",
+                    },
+                  ].map(({ color, label }) => (
+                    <div
+                      key={label}
+                      className="flex items-center gap-2 text-xs text-gray-600 font-bold uppercase tracking-wider"
+                    >
+                      <div
+                        className={cn(
+                          "w-3.5 h-3.5 rounded-[5px] shadow-sm",
+                          color
+                        )}
+                      />
+                      <span className="opacity-80">{label}</span>
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+
+            {!isAbsent && (
+              <div className="space-y-6 animate-in fade-in duration-500">
+                {/* Daily KPIs Card */}
+                {kpis.length > 0 && (
+                  <Card className="rounded-[16px] border border-[#DA7756]/20 bg-white overflow-hidden shadow-sm">
+                    <div className="p-5 flex items-center justify-between border-b-2 border-neutral-200/40">
+                      <div className="flex items-center gap-3">
+                        {/* <div className="bg-[#fef6f4] p-1.5 rounded-full border border-[#DA7756]/25"> */}
+                        <TrendingUp className="h-5 w-5 text-[#DA7756]" />
+                        {/* </div> */}
+                        <h3 className="text-sm font-bold text-[#1a1a1a] tracking-tight">
+                          Daily KPIs
+                        </h3>
+                      </div>
+                      {/* Total KPI score badge */}
+                      <Badge className={badgePoints}>
+                        {dailyScore.kpiScore}/20 pts
+                      </Badge>
+                    </div>
+                    <CardContent className="p-6 space-y-4">
+                      {kpis.map((kpi) => {
+                        const target = parseFloat(kpi.target_value) || 0;
+                        const actual = parseFloat(kpiEntries[kpi.kpi_id] || "0") || 0;
+                        const hasEntry = !!kpiEntries[kpi.kpi_id] && kpiEntries[kpi.kpi_id] !== "";
+
+                        let achievementPct = 0;
+                        if (target === 0 && actual > 0) {
+                          achievementPct = 100;
+                        } else if (target > 0) {
+                          achievementPct = Math.min((actual / target) * 100, 100);
+                        }
+
+                        // Points this KPI contributes out of 20 (equal share per KPI × achievement)
+                        const kpiPts = (20 / kpis.length) * (achievementPct / 100);
+
+                        const pctColor =
+                          achievementPct >= 100
+                            ? "bg-[#22c55e] text-white"
+                            : achievementPct >= 75
+                              ? "bg-[#84cc16] text-white"
+                              : achievementPct >= 50
+                                ? "bg-[#f59e0b] text-white"
+                                : "bg-[#ef4444] text-white";
+
+                        return (
+                          <div
+                            key={kpi.kpi_id}
+                            className="flex items-center gap-3 p-4 rounded-[10px] bg-[#fafafa] border border-[#f3f4f6] hover:bg-[#f9fafb] transition-colors"
+                          >
+                            {/* KPI name + meta */}
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center gap-2 mb-1">
+                                <h4 className="text-sm font-bold text-[#1a1a1a] truncate">
+                                  {kpi.kpi_name}
+                                </h4>
+                                {!kpi.submitted && (
+                                  <Badge className="bg-[#ef4444] text-white px-2 py-0.5 rounded-[4px] text-[10px] font-bold border-none shadow-sm whitespace-nowrap">
+                                    new
+                                  </Badge>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-2 text-xs text-gray-600">
+                                <span className="text-gray-400">•</span>
+                                <span className="text-gray-500">
+                                  {kpi.frequency_label}
+                                </span>
+                              </div>
+                            </div>
+
+                            {/* Target label */}
+                            <div className="flex flex-col items-center shrink-0">
+                              <span className="text-sm font-black text-[#6366f1]">
+                                {kpi.target_value}
+                              </span>
+                              <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
+                                Target
+                              </span>
+                            </div>
+
+                            {/* Actual input */}
+                            <div className="w-24 shrink-0">
+                              <input
+                                type="number"
+                                value={kpiEntries[kpi.kpi_id] || ""}
+                                onChange={(e) => {
+                                  markDraftDirty();
+                                  setKpiEntries((prev) => ({
+                                    ...prev,
+                                    [kpi.kpi_id]: e.target.value,
+                                  }));
+                                }}
+                                placeholder="0"
+                                className="w-full px-3 py-2 border border-[#e5e7eb] rounded-[10px] text-sm font-bold text-center bg-white focus:outline-none focus:ring-2 focus:ring-[#f59e0b]/30 focus:border-[#f59e0b]"
+                              />
+                            </div>
+
+                            {/* Achievement % badge */}
+                            {hasEntry && (
+                              <div className="shrink-0 flex items-center gap-2">
+                                <span
+                                  className={`inline-flex items-center justify-center px-3 py-1.5 rounded-[8px] text-sm font-black tracking-tight ${pctColor}`}
+                                >
+                                  {achievementPct.toFixed(0)}%
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </CardContent>
+                  </Card>
+                )}
+
+                {/* ─── Today's Accomplishments Card ──────────────────────────────────── */}
+                <Card className="rounded-[16px] border border-[#DA7756]/20 bg-white overflow-hidden shadow-sm">
+                  <div className="p-5 flex items-center justify-between border-b-2 border-neutral-200/40">
+                    <div className="flex items-center gap-3">
+                      <CheckCircle2 className="h-6 w-6 shrink-0 text-[#DA7756]" />
+                      <h3 className="text-sm font-bold text-[#1a1a1a] tracking-tight">
+                        Today's Accomplishments
+                      </h3>
+                    </div>
+                    <div className="flex items-center gap-4">
+                      <Badge className={badgePoints}>
+                        {dailyScore.accomplishmentsScore}/20 PTS
+                      </Badge>
+                      <Button
+                        className="rounded-[8px] shadow-lg font-semibold text-sm"
+                        onClick={addAccomplishment}
+                      >
+                        <Plus size={14} />
+                        Add Item
+                      </Button>
+                    </div>
+                  </div>
+
+                  <CardContent className="p-6 space-y-6">
+                    <div className="space-y-3">
+
+                      {/* ── Manual accomplishment items ── */}
+                      {visibleAccomplishments.map((item) => (
+                        <div
+                          key={item.id}
+                          className="relative group animate-in fade-in duration-300"
+                        >
+                          <div
+                            className={cn(
+                              "flex flex-col gap-1 bg-white border rounded-[10px] p-3 transition-all",
+                              item.completed
+                                ? "border-[#DA7756]/10 bg-[#DA7756]/10"
+                                : "border-gray-200",
+                              item.fromYesterday &&
+                              !item.completed &&
+                              "border-amber-300 bg-amber-50/30"
+                            )}
+                          >
+                            <div className="flex items-center gap-4">
+                              <div
+                                className={cn(
+                                  "h-6 w-6 rounded-[6px] flex items-center justify-center cursor-pointer transition-colors border-2 shrink-0",
+                                  item.completed
+                                    ? "bg-[#DA7756] border-[#DA7756]"
+                                    : "bg-white border-gray-300"
+                                )}
+                                onClick={() => toggleAccomplishment(item.id)}
+                              >
+                                {item.completed && (
+                                  <Check size={14} className="text-white" />
+                                )}
+                              </div>
+
+                              <Star
+                                size={18}
+                                className={cn(
+                                  "cursor-pointer transition-all shrink-0",
+                                  item.starred
+                                    ? "text-[#eab308] fill-[#eab308]"
+                                    : "text-[#DA7756]/70 hover:text-[#DA7756]"
+                                )}
+                                onClick={() => toggleStar(item.id)}
+                              />
+
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full uppercase shrink-0 bg-gray-500 text-white">
+                                Note
+                              </span>
+
+                              <input
+                                type="text"
+                                value={item.text}
+                                onChange={(e) =>
+                                  updateAccomplishmentText(item.id, e.target.value)
+                                }
+                                placeholder="Describe your accomplishment..."
+                                className={cn(
+                                  "flex-1 bg-transparent border-none outline-none text-sm font-medium transition-all",
+                                  item.completed
+                                    ? "text-gray-400 line-through"
+                                    : "text-gray-700"
+                                )}
+                              />
+
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-8 w-8 text-gray-300 hover:text-red-500 hover:bg-red-50 rounded-full border-none opacity-0 group-hover:opacity-100 transition-opacity shrink-0"
+                                onClick={() => removeAccomplishment(item.id)}
+                              >
+                                <X size={16} className="text-red-500" />
+                              </Button>
+                            </div>
+
+                            {item.fromYesterday && (
+                              <div className="pl-10 pt-0.5">
+                                <span className="inline-flex items-center gap-1 bg-amber-100 text-amber-700 border border-amber-200 text-[10px] font-bold px-2 py-0.5 rounded-[5px]">
+                                  <CalendarIcon size={10} />
+                                  From Yesterday
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+
+                      {/* ── Auto-added (checkbox + star editable, title non-editable) ── */}
+                      {autoAddedAccomplishments.map((item) => {
+                        const autoStarKey = String(item.id);
+                        const isAutoStarred = autoStarredIds.has(autoStarKey);
+
+                        return (
+                          <div key={item.id} className="relative animate-in fade-in duration-300">
+                            <div className="flex flex-col gap-1 bg-[#DA7756]/10 border border-[#DA7756]/10 rounded-[10px] p-3">
+                              <div className="flex items-center gap-4">
+                                <div
+                                  className="h-6 w-6 rounded-[6px] flex items-center justify-center border-2 shrink-0 bg-[#DA7756] border-[#DA7756] cursor-pointer hover:opacity-70 transition-opacity"
+                                  onClick={() => { setPendingReopenItem(item); setReopenReason(""); }}
+                                  title="Mark as open"
+                                >
+                                  <Check size={14} className="text-white" />
+                                </div>
+                                <Star
+                                  size={18}
+                                  className={cn(
+                                    "cursor-pointer transition-all shrink-0",
+                                    isAutoStarred
+                                      ? "text-[#eab308] fill-[#eab308]"
+                                      : "text-[#DA7756]/70 hover:text-[#DA7756]"
+                                  )}
+                                  onClick={() => {
+                                    markDraftDirty();
+                                    setAutoStarredIds((prev) => {
+                                      const next = new Set(prev);
+                                      if (next.has(autoStarKey)) next.delete(autoStarKey);
+                                      else next.add(autoStarKey);
+                                      return next;
+                                    });
+                                  }}
+                                />
+                                <span className={cn(
+                                  "text-[10px] font-bold px-1.5 py-0.5 rounded-full uppercase shrink-0",
+                                  item.type === "task"
+                                    ? "bg-[#DA7756] text-white"
+                                    : item.type === "issue"
+                                      ? "bg-violet-600 text-white"
+                                      : "bg-amber-500 text-white"
+                                )}>
+                                  {item.type}
+                                </span>
+                                <span className="flex-1 text-sm font-medium text-gray-400 line-through truncate select-none">
+                                  {item.title}
+                                </span>
+                                {item.priority && (
+                                  <span
+                                    className="text-[9px] px-1.5 py-0.5 rounded-full font-bold shrink-0"
+                                    style={{
+                                      backgroundColor: item.priority === "High" ? "#fee2e2" : item.priority === "Medium" ? "#fef3c7" : "#dcfce7",
+                                      color: item.priority === "High" ? "#991b1b" : item.priority === "Medium" ? "#92400e" : "#166534",
+                                    }}
+                                  >
+                                    {item.priority}
+                                  </span>
+                                )}
+                                <button
+                                  onClick={() => {
+                                    if (item.type === "todo") {
+                                      setSelectedTodo(item.originalData);
+                                      setIsDetailsModalOpen(true);
+                                    } else {
+                                      navigate(
+                                        item.type === "task"
+                                          ? `/vas/tasks/${item.originalData?.id}`
+                                          : `/vas/issues/${item.originalData?.id}`
+                                      );
+                                    }
+                                  }}
+                                  className="p-1 hover:bg-white/60 rounded-[6px] transition-colors shrink-0"
+                                  title={`View ${item.type} details`}
+                                >
+                                  <Eye size={14} className="text-[#DA7756]" />
+                                </button>
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (item.type === "task") {
+                                      setEditTaskData(item.originalData);
+                                      setIsEditTaskModalOpen(true);
+                                    } else if (item.type === "issue") {
+                                      setEditIssueData(item.originalData);
+                                      setIsEditIssueModalOpen(true);
+                                    } else if (item.type === "todo") {
+                                      setEditTodoData(item.originalData);
+                                      setIsEditTodoModalOpen(true);
+                                    }
+                                  }}
+                                  className="p-1 text-gray-500 hover:text-[#DA7756] transition-colors shrink-0"
+                                  title={`Edit ${item.type}`}
+                                >
+                                  <Pencil size={13} />
+                                </button>
+                              </div>
+                              {(() => {
+                                const d = item.originalData;
+                                const endDate = fmtDate(startDate);
+                                const effortEst = fmtHours(d?.total_allocated_hours || d?.estimated_hour);
+                                let issueEffort: string | null = null;
+                                if (item.type === "issue" && Array.isArray(d?.issue_allocation_times) && d.issue_allocation_times.length > 0) {
+                                  const totalMin = d.issue_allocation_times.reduce(
+                                    (sum: number, t: any) => sum + (t.hours * 60) + t.minutes, 0
+                                  );
+                                  if (totalMin > 0) {
+                                    const h = Math.floor(totalMin / 60);
+                                    const m = totalMin % 60;
+                                    issueEffort = h > 0 && m > 0 ? `${h}h ${m}m` : h > 0 ? `${h}h` : `${m}m`;
+                                  }
+                                }
+                                const hasInfo = endDate || effortEst || issueEffort;
+                                if (!hasInfo) return null;
+                                return (
+                                  <div className="flex items-center gap-3 px-1 pt-1 flex-wrap">
+                                    {endDate && (
+                                      <span className="flex items-center gap-1 text-[10px] text-gray-400">
+                                        <CalendarIcon size={9} className="shrink-0" />
+                                        {endDate}
+                                      </span>
+                                    )}
+                                    {effortEst && (
+                                      <span className="flex items-center gap-1 text-[10px] text-gray-400">
+                                        <Clock size={9} className="shrink-0" />
+                                        Est: {effortEst}
+                                      </span>
+                                    )}
+                                    {issueEffort && (
+                                      <span className="flex items-center gap-1 text-[10px] text-purple-500">
+                                        <Zap size={9} className="shrink-0" />
+                                        Effort: {issueEffort}
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              })()}
+                            </div>
+                          </div>
+                        );
+                      })}
+
+                      {visibleAccomplishments.length === 0 && autoAddedAccomplishments.length === 0 && (
+                        <div className="flex flex-col items-center gap-4 text-center py-10 bg-gray-50/50 rounded-[14px] border-2 border-dashed border-gray-100">
+                          <div className="h-16 w-16 rounded-full bg-[#ecfdf5] border-2 border-[#10b981]/20 flex items-center justify-center">
+                            <CheckCircle2 size={32} className="text-[#10b981]/30" />
+                          </div>
+                          <div className="space-y-1">
+                            <p className="text-base font-bold text-[#065f46]">
+                              What did you get done today?
+                            </p>
+                            <p className="text-xs text-gray-500 font-medium">
+                              Complete tasks to auto-populate this section, or add entries manually.
+                            </p>
+                          </div>
+                        </div>
+                      )}
+
+                    </div>
+
+                    <div className="pt-6 border-t border-gray-50 flex items-center justify-between">
+                      <div className="flex items-center gap-2 text-[10px] text-[#DA7756] font-black uppercase tracking-widest bg-[#DA7756]/10 px-3 py-1.5 rounded-full border border-[#DA7756]/20">
+                        <Info size={14} />
+                        <span>Limits: Images 2MB, Others 5MB</span>
+                      </div>
+                      <div className="flex items-center gap-4">
+                        <span className="text-xs font-bold text-gray-400">
+                          {uploadedFiles.length + reportAttachments.length}/5
+                        </span>
+                        <input
+                          type="file"
+                          ref={fileInputRef}
+                          onChange={handleFileChange}
+                          multiple
+                          className="hidden"
+                        />
+                        <button
+                          disabled={uploadedFiles.length + reportAttachments.length >= 5}
+                          onClick={triggerFileUpload}
+                          style={{
+                            backgroundColor: uploadedFiles.length + reportAttachments.length >= 5 ? '#d1d5db' : '#DA7756',
+                            color: '#ffffff',
+                            cursor: uploadedFiles.length + reportAttachments.length >= 5 ? 'not-allowed' : 'pointer',
+                            opacity: uploadedFiles.length + reportAttachments.length >= 5 ? 0.5 : 1,
+                          }}
+                          className="flex items-center gap-2 px-6 h-10 rounded-[8px] text-xs font-black shadow-md transition-all border-none"
+                        >
+                          <Upload size={16} />
+                          File Upload
+                        </button>
+                      </div>
+                    </div>
+
+                    {uploadedFiles.length > 0 && (
+                      <div className="space-y-2">
+                        {uploadedFiles.map((file) => (
+                          <div
+                            key={file.id}
+                            className="flex items-center justify-between bg-[#fef6f4] p-3 rounded-[10px] border border-[#DA7756]/20 animate-in fade-in duration-300"
+                          >
+                            <div className="flex items-center gap-3">
+                              <ImageIcon size={16} className="text-[#DA7756]" />
+                              <span className="text-sm font-medium text-[#DA7756]/80 hover:underline cursor-pointer">
+                                {file.name}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-4">
+                              <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">
+                                {file.size}
+                              </span>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-7 w-7 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-full border-none"
+                                onClick={() =>
+                                  setUploadedFiles(
+                                    uploadedFiles.filter(
+                                      (f) => f.id !== file.id
+                                    )
+                                  )
+                                }
+                              >
+                                <X size={14} className="text-red-500" />
+                              </Button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {reportAttachments && reportAttachments.length > 0 && (
+                      <div className="space-y-3 mt-6 pt-6 border-t border-gray-100">
+                        <div className="flex items-center gap-2">
+                          <Upload size={16} className="text-purple-600" />
+                          <span className="text-sm font-bold text-[#1a1a1a]">
+                            Linked Files ({reportAttachments.length})
+                          </span>
+                        </div>
+                        <div className="space-y-2">
+                          {reportAttachments.map(
+                            (attachment: AttachmentFile, idx: number) => {
+                              const isImage = isImageFile(
+                                attachment.document_file_name,
+                                attachment.document_content_type
+                              );
+                              return (
+                                <div
+                                  key={attachment.id || idx}
+                                  className="flex items-center justify-between bg-gradient-to-r from-purple-50 to-blue-50 p-4 rounded-[10px] border border-purple-100 hover:shadow-md transition-all group cursor-pointer"
+                                >
+                                  <div className="flex items-center gap-3 flex-1 min-w-0">
+                                    {isImage ? (
+                                      <ImageIcon
+                                        size={20}
+                                        className="text-purple-600 shrink-0"
+                                      />
+                                    ) : (
+                                      <FileText
+                                        size={20}
+                                        className="text-blue-600 shrink-0"
+                                      />
+                                    )}
+                                    <div className="flex flex-col gap-1 min-w-0 flex-1">
+                                      <a
+                                        href={attachment.document_url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="text-sm font-semibold text-purple-600 hover:text-purple-700 hover:underline line-clamp-2"
+                                      >
+                                        {attachment.document_file_name}
+                                      </a>
+                                      <span className="text-[11px] text-gray-600 font-medium">
+                                        {attachment.relation} •{" "}
+                                        {(
+                                          attachment.document_file_size / 1024
+                                        ).toFixed(2)}{" "}
+                                        KB •{" "}
+                                        {new Date(
+                                          attachment.document_updated_at
+                                        ).toLocaleDateString("en-US", {
+                                          month: "numeric",
+                                          day: "numeric",
+                                          year: "numeric",
+                                        })}
+                                      </span>
+                                    </div>
+                                  </div>
+                                  <Badge className="bg-purple-100 text-purple-700 border-none px-2.5 py-0.5 text-[10px] font-bold rounded-[4px] whitespace-nowrap">
+                                    {attachment.active ? "Active" : "Inactive"}
+                                  </Badge>
+                                </div>
+                              );
+                            }
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+
+                {/* Tasks & Issues Card */}
+                <Card className="rounded-2xl border border-[#DA7756]/20 overflow-hidden bg-[#fff] shadow-sm mt-6">
+                  <div className="bg-white p-4 border-b border-[#b91c1c]/10">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div className="space-y-2">
+                        <div className="flex items-center gap-3">
+                          <CheckSquare className="h-6 w-6 text-[#DA7756]" />
+                          <h3 className="text-sm font-bold text-[#1a1a1a] tracking-tight">
+                            Tasks, Issues & Todos
+                          </h3>
+                        </div>
+                        {/* <p className="text-[11px] text-gray-500 font-medium">
+                          {tasksLoading || issuesLoading
+                            ? "Loading..."
+                            : `Total: ${taskIssueCounts.total} items`}
+                        </p> */}
+                        <div className="flex flex-wrap gap-2 pt-1">
+                          {/* <Badge
+                            variant="outline"
+                            className="border-0 bg-emerald-100 px-3 py-1 text-[10px] font-bold text-emerald-800"
+                          >
+                            Completed: {taskIssueCounts.completed}
+                          </Badge> */}
+                          <Badge
+                            variant="outline"
+                            className="border-0 bg-sky-100 px-3 py-1 text-[10px] font-bold text-sky-800"
+                          >
+                            Open: {taskIssueCounts.open}
+                          </Badge>
+                          <Badge
+                            variant="outline"
+                            className="border-0 bg-red-100 px-3 py-1 text-[10px] font-bold text-red-800"
+                          >
+                            Overdue: {taskIssueCounts.overdue}
+                          </Badge>
+                          <Badge
+                            variant="outline"
+                            className="border-0 bg-amber-100 px-3 py-1 text-[10px] font-bold text-amber-800"
+                          >
+                            In Progress: {taskIssueCounts.inProgress}
+                          </Badge>
+                          <Badge
+                            variant="outline"
+                            className="border-0 bg-gray-200 px-3 py-1 text-[10px] font-bold text-gray-800"
+                          >
+                            On Hold: {taskIssueCounts.onHold}
+                          </Badge>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-4">
+                        <Badge className={badgePoints}>
+                          {taskIssueCounts.completed}/20 PTS
+                        </Badge>
+                        <Button
+                          className="rounded-[8px] shadow-lg font-semibold text-sm"
+                          onClick={(e) =>
+                            setTaskIssueMenuAnchor(e.currentTarget)
+                          }
+                        >
+                          <Plus size={14} />
+                          Add
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <CardContent className="p-4">
+                    {tasksLoading || issuesLoading ? (
+                      <div className="flex flex-col items-center justify-center text-center py-10">
+                        <Loader2 size={40} className="text-[#b91c1c]/30 animate-spin mb-3" />
+                        <p className="text-sm font-bold text-gray-500">Loading tasks and issues...</p>
+                      </div>
+                    ) : mergedTasksIssues.length === 0 ? (
+                      <div className="flex flex-col items-center justify-center text-center py-10">
+                        <div className="flex flex-col items-center gap-3 opacity-30">
+                          <CheckSquare size={40} className="text-[#DA7756]/20" />
+                          <p className="text-base font-bold text-gray-400 tracking-tight">No open tasks or issues</p>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="max-h-[600px] overflow-y-auto space-y-3 pr-1" ref={scrollContainerRef}>
+
+                        {/* ── From Yesterday section ── */}
+                        {yesterdaySourceIds.size > 0 && (() => {
+                          const yItems = mergedTasksIssues.filter((item: any) => yesterdaySourceIds.has(item.id));
+                          if (yItems.length === 0) return null;
+                          const isCollapsed = collapsedGroups.has("from_yesterday");
+                          return (
+                            <div key="from_yesterday">
+                              <button
+                                className="w-full flex items-center gap-2 px-3 py-2 rounded-[8px] transition-all mb-1.5 bg-amber-50 hover:bg-amber-100"
+                                onClick={() => setCollapsedGroups((prev) => { const next = new Set(prev); if (next.has("from_yesterday")) next.delete("from_yesterday"); else next.add("from_yesterday"); return next; })}
+                              >
+                                <CalendarIcon size={12} className="text-amber-700 shrink-0" />
+                                <span className="text-xs font-black uppercase tracking-wider flex-1 text-left text-amber-700">Plan for Today</span>
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700">{yItems.length}</span>
+                                <ChevronRight size={14} className={cn("transition-transform duration-200 ml-1 text-amber-700", !isCollapsed && "rotate-90")} />
+                              </button>
+                              {!isCollapsed && (
+                                <div className="space-y-1.5 pl-1">
+                                  {yItems.map((item: any) => (
+                                    <div key={item.id} className="flex items-center gap-2 p-2.5 rounded-[10px] border transition-all group bg-amber-50/60 border-amber-200">
+                                      <Checkbox
+                                        checked={selectedTasksIssues[item.id] || item.status === "completed" || item.status === "closed"}
+                                        onCheckedChange={(checked) => {
+                                          if (checked && item.status !== "completed" && item.status !== "closed") {
+                                            setPendingConfirmAction({ fn: () => handleCompleteItem(item), label: `complete this ${item.type}` });
+                                          } else {
+                                            markDraftDirty();
+                                            setSelectedTasksIssues((prev) => ({ ...prev, [item.id]: checked as boolean }));
+                                          }
+                                        }}
+                                        className="h-4 w-4 rounded-[4px] border-gray-300 data-[state=checked]:bg-[#1a1a1a] data-[state=checked]:border-[#1a1a1a] shrink-0"
+                                      />
+                                      <button
+                                        onClick={() => { if (item.type === "todo") { setSelectedTodo(item.originalData); setIsDetailsModalOpen(true); } else { navigate(item.type === "task" ? `/vas/tasks/${item.originalData?.id}` : `/vas/issues/${item.originalData?.id}`); } }}
+                                        className="p-1 hover:bg-white/60 rounded-[6px] transition-colors shrink-0"
+                                        title={`View ${item.type} details`}
+                                      >
+                                        <Eye size={14} className="text-amber-600" />
+                                      </button>
+                                      <button
+                                        onClick={(e) => { e.stopPropagation(); if (item.type === "task") { setEditTaskData(item.originalData); setIsEditTaskModalOpen(true); } else if (item.type === "issue") { setEditIssueData(item.originalData); setIsEditIssueModalOpen(true); } else if (item.type === "todo") { setEditTodoData(item.originalData); setIsEditTodoModalOpen(true); } }}
+                                        className="p-1 text-gray-500 hover:text-amber-600 transition-colors shrink-0"
+                                        title={`Edit ${item.type}`}
+                                      >
+                                        <Pencil size={13} />
+                                      </button>
+                                      <span className={cn("text-[9px] font-bold px-1.5 py-0.5 rounded-full uppercase shrink-0", item.type === "task" ? "bg-[#DA7756] text-white" : item.type === "issue" ? "bg-violet-600 text-white" : "bg-amber-500 text-white")}>
+                                        {item.type}
+                                      </span>
+                                      <div className="flex-1 min-w-0">
+                                        <p className={cn("text-sm font-medium truncate", (item.status === "completed" || item.status === "closed") && "line-through opacity-60")}>{item.title}</p>
+                                      </div>
+                                      <span className="text-[9px] px-1.5 py-0.5 rounded-full font-bold shrink-0" style={{ backgroundColor: item.priority === "High" ? "#fee2e2" : item.priority === "Medium" ? "#fef3c7" : "#dcfce7", color: item.priority === "High" ? "#991b1b" : item.priority === "Medium" ? "#92400e" : "#166534" }}>
+                                        {item.priority}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
+
+                        {(
+                          [
+                            // {
+                            //   key: "completed_today",
+                            //   label: "Completed Today",
+                            //   statuses: ["completed", "closed", "done"],
+                            //   colorClass: "text-emerald-700",
+                            //   bgItem: "bg-emerald-50/60 border-emerald-200",
+                            //   headerBg: "bg-emerald-50 hover:bg-emerald-100",
+                            //   pillBg: "bg-emerald-100 text-emerald-700",
+                            //   showAddToTomorrow: false,
+                            //   showBulkAdd: false,
+                            // },
+                            {
+                              key: "overdue",
+                              label: "Overdue",
+                              statuses: ["overdue", "overdued"],
+                              colorClass: "text-red-700",
+                              bgItem: "bg-red-50/60 border-red-200",
+                              headerBg: "bg-red-50 hover:bg-red-100",
+                              pillBg: "bg-red-100 text-red-700",
+                              showAddToTomorrow: true,
+                              showBulkAdd: true,
+                            },
+                            {
+                              key: "in_progress",
+                              label: "In Progress",
+                              statuses: ["in_progress", "started"],
+                              colorClass: "text-sky-700",
+                              bgItem: "bg-sky-50/60 border-sky-200",
+                              headerBg: "bg-sky-50 hover:bg-sky-100",
+                              pillBg: "bg-sky-100 text-sky-700",
+                              showAddToTomorrow: true,
+                              showBulkAdd: false,
+                            },
+                            {
+                              key: "pending",
+                              label: "Open",
+                              statuses: ["open", "pending"],
+                              colorClass: "text-slate-600",
+                              bgItem: "bg-slate-50/60 border-slate-200",
+                              headerBg: "bg-slate-50 hover:bg-slate-100",
+                              pillBg: "bg-slate-100 text-slate-600",
+                              showAddToTomorrow: true,
+                              showBulkAdd: false,
+                            },
+                            {
+                              key: "on_hold",
+                              label: "On Hold",
+                              statuses: ["on_hold"],
+                              colorClass: "text-orange-700",
+                              bgItem: "bg-orange-50/60 border-orange-200",
+                              headerBg: "bg-orange-50 hover:bg-orange-100",
+                              pillBg: "bg-orange-100 text-orange-700",
+                              showAddToTomorrow: true,
+                              showBulkAdd: false,
+                            },
+                            {
+                              key: "reopened",
+                              label: "Reopened",
+                              statuses: ["reopen", "reopened"],
+                              colorClass: "text-purple-700",
+                              bgItem: "bg-purple-50/60 border-purple-200",
+                              headerBg: "bg-purple-50 hover:bg-purple-100",
+                              pillBg: "bg-purple-100 text-purple-700",
+                              showAddToTomorrow: true,
+                              showBulkAdd: false,
+                            },
+                          ] as const
+                        ).map((group) => {
+                          const items = mergedTasksIssues.filter((item: any) =>
+                            (group.statuses as readonly string[]).includes(item.status) &&
+                            !yesterdaySourceIds.has(item.id)
+                          );
+                          if (items.length === 0) return null;
+                          const isCollapsed = collapsedGroups.has(group.key);
+
+                          return (
+                            <div key={group.key}>
+                              {/* Group header */}
+                              <button
+                                className={cn(
+                                  "w-full flex items-center gap-2 px-3 py-2 rounded-[8px] transition-all mb-1.5",
+                                  group.headerBg
+                                )}
+                                onClick={() =>
+                                  setCollapsedGroups((prev) => {
+                                    const next = new Set(prev);
+                                    if (next.has(group.key)) next.delete(group.key);
+                                    else next.add(group.key);
+                                    return next;
+                                  })
+                                }
+                              >
+                                <span className={cn("text-xs font-black uppercase tracking-wider flex-1 text-left", group.colorClass)}>
+                                  {group.label}
+                                </span>
+                                <span className={cn("text-[10px] font-bold px-2 py-0.5 rounded-full", group.pillBg)}>
+                                  {items.length}
+                                </span>
+                                {group.showBulkAdd && items.length > 0 && (
+                                  <button
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      addAllOverdueToTomorrow();
+                                    }}
+                                    className="text-[10px] font-bold text-red-700 bg-white hover:bg-red-50 border border-red-200 px-2 py-1 rounded-[6px] transition-all ml-1"
+                                  >
+                                    Add all to tomorrow
+                                  </button>
+                                )}
+                                <ChevronRight
+                                  size={14}
+                                  className={cn(
+                                    "transition-transform duration-200 ml-1",
+                                    group.colorClass,
+                                    !isCollapsed && "rotate-90"
+                                  )}
+                                />
+                              </button>
+
+                              {/* Group items */}
+                              {!isCollapsed && (
+                                <div className="space-y-1.5 pl-1">
+                                  {items.map((item: any) => (
+                                    <div
+                                      key={item.id}
+                                      className={cn(
+                                        "flex flex-col rounded-[10px] border transition-all group",
+                                        group.bgItem
+                                      )}
+                                    >
+                                      <div className="flex items-center gap-2 p-2.5">
+                                        <Checkbox
+                                          checked={
+                                            selectedTasksIssues[item.id] ||
+                                            item.status === "completed" ||
+                                            item.status === "closed"
+                                          }
+                                          onCheckedChange={(checked) => {
+                                            if (checked && item.status !== "completed" && item.status !== "closed") {
+                                              setPendingConfirmAction({
+                                                fn: () => handleCompleteItem(item),
+                                                label: `complete this ${item.type}`,
+                                              });
+                                            } else {
+                                              markDraftDirty();
+                                              setSelectedTasksIssues((prev) => ({
+                                                ...prev,
+                                                [item.id]: checked as boolean,
+                                              }));
+                                            }
+                                          }}
+                                          className="h-4 w-4 rounded-[4px] border-gray-300 data-[state=checked]:bg-[#1a1a1a] data-[state=checked]:border-[#1a1a1a] shrink-0"
+                                        />
+
+                                        <button
+                                          onClick={() => {
+                                            if (item.type === "todo") {
+                                              setSelectedTodo(item.originalData);
+                                              setIsDetailsModalOpen(true);
+                                            } else {
+                                              navigate(
+                                                item.type === "task"
+                                                  ? `/vas/tasks/${item.originalData?.id}`
+                                                  : `/vas/issues/${item.originalData?.id}`
+                                              );
+                                            }
+                                          }}
+                                          className="p-1 hover:bg-white/60 rounded-[6px] transition-colors shrink-0"
+                                          title={`View ${item.type} details`}
+                                        >
+                                          <Eye size={14} className="text-[#DA7756]" />
+                                        </button>
+
+                                        <button
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            if (item.type === "task") {
+                                              setEditTaskData(item.originalData);
+                                              setIsEditTaskModalOpen(true);
+                                            } else if (item.type === "issue") {
+                                              setEditIssueData(item.originalData);
+                                              setIsEditIssueModalOpen(true);
+                                            } else if (item.type === "todo") {
+                                              setEditTodoData(item.originalData);
+                                              setIsEditTodoModalOpen(true);
+                                            }
+                                          }}
+                                          className="p-1 text-gray-500 hover:text-[#DA7756] transition-colors shrink-0"
+                                          title={`Edit ${item.type}`}
+                                        >
+                                          <Pencil size={13} />
+                                        </button>
+
+                                        {/* Play/Pause for tasks */}
+                                        {item.type === "task" && item.status !== "completed" && item.status !== "closed" && (
+                                          item.originalData?.is_started ? (
+                                            <button
+                                              onClick={(e) => { e.stopPropagation(); setPendingPauseTaskId(item.originalData.id); }}
+                                              className="p-1 hover:bg-white/60 rounded transition shrink-0"
+                                              title="Pause task"
+                                              disabled={playingTaskIds.has(item.originalData.id)}
+                                            >
+                                              <Pause size={14} className="text-orange-500" />
+                                            </button>
+                                          ) : (
+                                            <button
+                                              onClick={(e) => { e.stopPropagation(); setPendingPlayTaskId(item.originalData.id); }}
+                                              className="p-1 hover:bg-white/60 rounded transition shrink-0"
+                                              title="Start task"
+                                              disabled={playingTaskIds.has(item.originalData.id)}
+                                            >
+                                              {playingTaskIds.has(item.originalData.id)
+                                                ? <Loader2 size={14} className="text-green-500 animate-spin" />
+                                                : <Play size={14} className="text-green-500" />}
+                                            </button>
+                                          )
+                                        )}
+
+                                        {/* Play/Pause for todos linked to tasks */}
+                                        {item.type === "todo" && item.originalData?.task_management_id && item.status !== "completed" && item.status !== "closed" && (
+                                          item.originalData?.task_management?.is_started ? (
+                                            <button
+                                              onClick={(e) => { e.stopPropagation(); setPendingPauseTaskId(item.originalData.task_management_id); }}
+                                              className="p-1 hover:bg-white/60 rounded transition shrink-0"
+                                              title="Pause task"
+                                              disabled={playingTaskIds.has(item.originalData.task_management_id)}
+                                            >
+                                              <Pause size={14} className="text-orange-500" />
+                                            </button>
+                                          ) : (
+                                            <button
+                                              onClick={(e) => { e.stopPropagation(); setPendingPlayTaskId(item.originalData.task_management_id); }}
+                                              className="p-1 hover:bg-white/60 rounded transition shrink-0"
+                                              title="Start task"
+                                              disabled={playingTaskIds.has(item.originalData.task_management_id)}
+                                            >
+                                              {playingTaskIds.has(item.originalData.task_management_id)
+                                                ? <Loader2 size={14} className="text-green-500 animate-spin" />
+                                                : <Play size={14} className="text-green-500" />}
+                                            </button>
+                                          )
+                                        )}
+
+                                        {/* Type badge */}
+                                        <span className={cn(
+                                          "text-[9px] font-bold px-1.5 py-0.5 rounded-full uppercase shrink-0",
+                                          item.type === "task" ? "bg-[#DA7756] text-white" :
+                                            item.type === "issue" ? "bg-violet-600 text-white" :
+                                              "bg-amber-500 text-white"
+                                        )}>
+                                          {item.type}
+                                        </span>
+
+                                        {/* Title + status */}
+                                        <div className="flex-1 min-w-0">
+                                          <p className={cn(
+                                            "text-sm font-medium truncate",
+                                            (item.status === "completed" || item.status === "closed") && "line-through opacity-60"
+                                          )}>
+                                            {item.title}
+                                          </p>
+                                        </div>
+
+                                        {/* Priority badge */}
+                                        <span
+                                          className="text-[9px] px-1.5 py-0.5 rounded-full font-bold shrink-0"
+                                          style={{
+                                            backgroundColor: item.priority === "High" ? "#fee2e2" : item.priority === "Medium" ? "#fef3c7" : "#dcfce7",
+                                            color: item.priority === "High" ? "#991b1b" : item.priority === "Medium" ? "#92400e" : "#166534",
+                                          }}
+                                        >
+                                          {item.priority}
+                                        </span>
+
+                                        {/* Add to Tomorrow button */}
+                                        {group.showAddToTomorrow && (
+                                          <button
+                                            onClick={() =>
+                                              addedToTomorrowIds.has(item.id)
+                                                ? removeItemFromTomorrow(item)
+                                                : addItemToTomorrow(item)
+                                            }
+                                            className={cn(
+                                              "shrink-0 text-[10px] font-bold px-2.5 py-1.5 rounded-[6px] transition-all border whitespace-nowrap",
+                                              addedToTomorrowIds.has(item.id)
+                                                ? "bg-emerald-50 border-emerald-300 text-emerald-700 hover:bg-red-50 hover:border-red-300 hover:text-red-600"
+                                                : "bg-white border-gray-200 text-gray-500 hover:border-[#DA7756] hover:text-[#DA7756] hover:bg-[#DA7756]/5 opacity-0 group-hover:opacity-100"
+                                            )}
+                                            title={addedToTomorrowIds.has(item.id) ? "Remove from tomorrow's plan" : "Add to tomorrow's plan"}
+                                          >
+                                            {addedToTomorrowIds.has(item.id) ? "Added ✓" : "+ Tomorrow"}
+                                          </button>
+                                        )}
+                                      </div>{/* end inner controls row */}
+
+                                      {/* Info row */}
+                                      {(() => {
+                                        const d = item.originalData;
+                                        const endDate = fmtDate(d?.target_date || d?.due_date || d?.end_date);
+                                        const effortEst = fmtHours(d?.total_allocated_hours || d?.estimated_hour);
+                                        const overdueLabel = getOverdueLabel(d?.target_date || d?.due_date || d?.end_date);
+
+                                        // Issue: effort duration from issue_allocation_times
+                                        let issueEffort: string | null = null;
+                                        if (item.type === "issue" && Array.isArray(d?.issue_allocation_times) && d.issue_allocation_times.length > 0) {
+                                          const totalMin = d.issue_allocation_times.reduce(
+                                            (sum: number, t: any) => sum + (t.hours * 60) + t.minutes, 0
+                                          );
+                                          if (totalMin > 0) {
+                                            const h = Math.floor(totalMin / 60);
+                                            const m = totalMin % 60;
+                                            issueEffort = h > 0 && m > 0 ? `${h}h ${m}m` : h > 0 ? `${h}h` : `${m}m`;
+                                          }
+                                        }
+
+                                        // Issue: time left (when not overdue) from end_date
+                                        let timeLeftLabel: string | null = null;
+                                        if (item.type === "issue" && d?.end_date && !overdueLabel) {
+                                          const now = new Date();
+                                          const end = new Date(d.end_date);
+                                          end.setHours(23, 59, 59, 999);
+                                          const diff = end.getTime() - now.getTime();
+                                          if (diff > 0) {
+                                            const days = Math.floor(diff / 86400000);
+                                            const hrs = Math.floor((diff % 86400000) / 3600000);
+                                            const mins = Math.floor((diff % 3600000) / 60000);
+                                            if (days > 0) timeLeftLabel = `${days}d ${hrs}h left`;
+                                            else if (hrs > 0) timeLeftLabel = `${hrs}h ${mins}m left`;
+                                            else timeLeftLabel = `${mins}m left`;
+                                          }
+                                        }
+
+                                        const hasInfo = endDate || effortEst || issueEffort || timeLeftLabel || (item.type === "task" && d?.active_time_till_now);
+                                        if (!hasInfo) return null;
+                                        return (
+                                          <div className="flex items-center gap-3 px-3 pb-2 flex-wrap">
+                                            {endDate && (
+                                              <span className="flex items-center gap-1 text-[10px] text-gray-500">
+                                                <CalendarIcon size={9} className="shrink-0" />
+                                                {endDate}
+                                              </span>
+                                            )}
+                                            {overdueLabel && (
+                                              <span className="flex items-center gap-1 text-[10px] font-semibold text-red-600">
+                                                <AlertCircle size={9} className="shrink-0" />
+                                                {overdueLabel}
+                                              </span>
+                                            )}
+                                            {timeLeftLabel && (
+                                              <span className="flex items-center gap-1 text-[10px] text-blue-600">
+                                                <Clock size={9} className="shrink-0" />
+                                                {timeLeftLabel}
+                                              </span>
+                                            )}
+                                            {effortEst && (
+                                              <span className="flex items-center gap-1 text-[10px] text-gray-500">
+                                                <Clock size={9} className="shrink-0" />
+                                                Est: {effortEst}
+                                              </span>
+                                            )}
+                                            {issueEffort && (
+                                              <span className="flex items-center gap-1 text-[10px] text-purple-600">
+                                                <Zap size={9} className="shrink-0" />
+                                                Effort: {issueEffort}
+                                              </span>
+                                            )}
+                                            {item.type === "task" && d?.active_time_till_now && (
+                                              <span className="flex items-center gap-1 text-[10px] text-green-600">
+                                                <Zap size={9} className="shrink-0" />
+                                                <ActiveTimer activeTimeTillNow={d.active_time_till_now} isStarted={d.is_started} />
+                                              </span>
+                                            )}
+                                          </div>
+                                        );
+                                      })()}
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+
+                        {isLoadingMore && (
+                          <div className="flex items-center justify-center py-4">
+                            <Loader2 size={20} className="text-[#b91c1c]/50 animate-spin mr-2" />
+                            <p className="text-xs text-gray-500 font-medium">Loading more...</p>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+
+                {/* Bottom Tip Banner */}
+                {/* <div className="mt-6 bg-[#fffde7] border border-[#fef08a] p-4 rounded-[12px] flex items-center gap-3 shadow-sm">
+                  <div className="bg-white p-1.5 rounded-full shadow-inner border border-[#fef08a]">
+                    <Lightbulb size={18} className="text-[#ca8a04]" />
+                  </div>
+                  <p className="text-xs text-gray-700 leading-relaxed font-medium">
+                    <span className="font-bold text-[#ca8a04]">
+                      Delegate or Delete:
+                    </span>{" "}
+                    Look at your list. What doesn't actually need doing?
+                  </p>
+                </div> */}
+
+                {/* Plan Card */}
+                <Card className="rounded-[16px] border border-[#DA7756]/20 overflow-hidden bg-white shadow-sm mt-6">
+                  <div className="p-5 flex items-center justify-between border-b-2 border-neutral-200/40">
+                    <div className="flex items-center gap-3">
+                      <Calendar className="h-5 w-5 text-[#DA7756]" />
+                      <h3 className="text-sm font-bold text-[#1a1a1a] tracking-tight">
+                        Plan for {nextDayLabel || "Tomorrow"}
+                      </h3>
+                    </div>
+                    <div className="flex items-center gap-4">
+                      <Badge className={badgePoints}>
+                        {dailyScore.planningScore}/20 PTS
+                      </Badge>
+                      <Button
+                        className="rounded-[8px] shadow-md font-semibold text-sm px-4"
+                        onClick={(e) => setPlanningMenuAnchor(e.currentTarget)}
+                        title="Add Task, Issue, or Todo for next day"
+                      >
+                        <Plus size={14} /> Add
+                      </Button>
+                    </div>
+                  </div>
+
+                  <CardContent className="p-6">
+                    {/* Manual planning items */}
+                    {planningItems.length > 0 && (
+                      <div className="mb-4">
+                        <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-3">
+                          Your plan
+                        </h4>
+                        <div className="space-y-4">
+                          {planningItems.map((item) => (
+                            <div
+                              key={item.id}
+                              className="relative group animate-in fade-in slide-in-from-top-1 duration-200"
+                            >
+                              <div className={cn(
+                                "flex flex-col bg-[#fafafa] border rounded-[10px] p-3 shadow-sm hover:bg-[#f9fafb] transition-all",
+                                item.fromWeeklyPlan
+                                  ? "border-blue-200 bg-blue-50/30 hover:border-blue-300"
+                                  : "border-[#f3f4f6] hover:border-[#DA7756]/30"
+                              )}>
+                                <div className="flex items-center gap-4">
+                                  <Star
+                                    size={18}
+                                    className={cn(
+                                      "cursor-pointer transition-all shrink-0",
+                                      item.starred
+                                        ? "text-[#eab308] fill-[#eab308]"
+                                        : "text-gray-300 hover:text-gray-400"
+                                    )}
+                                    onClick={() => togglePlanningStar(item.id)}
+                                  />
+                                  <span className={cn(
+                                    "text-[9px] font-bold px-1.5 py-0.5 rounded-full uppercase shrink-0",
+                                    item.source_type === "task"
+                                      ? "bg-[#DA7756] text-white"
+                                      : item.source_type === "issue"
+                                        ? "bg-violet-600 text-white"
+                                        : item.source_type === "todo"
+                                          ? "bg-amber-500 text-white"
+                                          : "bg-gray-500 text-white"
+                                  )}>
+                                    {item.source_type || "Note"}
+                                  </span>
+                                  <input
+                                    type="text"
+                                    value={item.text}
+                                    onChange={(e) =>
+                                      updatePlanningText(item.id, e.target.value)
+                                    }
+                                    placeholder="What's your strategic priority?"
+                                    className="flex-1 bg-transparent border-none outline-none text-sm font-medium text-gray-700 placeholder:text-gray-400"
+                                  />
+                                  {item.originalData?.priority && (
+                                    <span
+                                      className="text-[9px] px-1.5 py-0.5 rounded-full font-bold shrink-0"
+                                      style={{
+                                        backgroundColor: item.originalData.priority === "High" ? "#fee2e2" : item.originalData.priority === "Medium" ? "#fef3c7" : "#dcfce7",
+                                        color: item.originalData.priority === "High" ? "#991b1b" : item.originalData.priority === "Medium" ? "#92400e" : "#166534",
+                                      }}
+                                    >
+                                      {item.originalData.priority}
+                                    </span>
+                                  )}
+                                  <div className="flex items-center gap-2">
+                                    <X
+                                      size={18}
+                                      className="text-red-500 cursor-pointer opacity-70 hover:opacity-100 transition-opacity"
+                                      onClick={() => removePlanningItem(item.id)}
+                                    />
+                                  </div>
+                                </div>
+                                {item.originalData && (() => {
+                                  const d = item.originalData;
+                                  const endDate = fmtDate(d?.target_date || d?.due_date || d?.end_date);
+                                  const effortEst = fmtHours(d?.total_allocated_hours || d?.estimated_hour);
+                                  const overdueLabel = getOverdueLabel(d?.target_date || d?.due_date || d?.end_date);
+                                  let timeLeftLabel: string | null = null;
+                                  if (item.source_type === "issue" && d?.end_date && !overdueLabel) {
+                                    const now = new Date();
+                                    const end = new Date(d.end_date);
+                                    end.setHours(23, 59, 59, 999);
+                                    const diff = end.getTime() - now.getTime();
+                                    if (diff > 0) {
+                                      const days = Math.floor(diff / 86400000);
+                                      const hrs = Math.floor((diff % 86400000) / 3600000);
+                                      const mins = Math.floor((diff % 3600000) / 60000);
+                                      if (days > 0) timeLeftLabel = `${days}d ${hrs}h left`;
+                                      else if (hrs > 0) timeLeftLabel = `${hrs}h ${mins}m left`;
+                                      else timeLeftLabel = `${mins}m left`;
+                                    }
+                                  }
+                                  const hasInfo = endDate || effortEst || overdueLabel || timeLeftLabel;
+                                  if (!hasInfo) return null;
+                                  return (
+                                    <div className="flex items-center gap-3 pl-7 pt-1 flex-wrap">
+                                      {endDate && (
+                                        <span className="flex items-center gap-1 text-[10px] text-gray-500">
+                                          <CalendarIcon size={9} className="shrink-0" />
+                                          {endDate}
+                                        </span>
+                                      )}
+                                      {overdueLabel && (
+                                        <span className="flex items-center gap-1 text-[10px] font-semibold text-red-600">
+                                          <AlertCircle size={9} className="shrink-0" />
+                                          {overdueLabel}
+                                        </span>
+                                      )}
+                                      {timeLeftLabel && (
+                                        <span className="flex items-center gap-1 text-[10px] text-blue-600">
+                                          <Clock size={9} className="shrink-0" />
+                                          {timeLeftLabel}
+                                        </span>
+                                      )}
+                                      {effortEst && (
+                                        <span className="flex items-center gap-1 text-[10px] text-gray-500">
+                                          <Clock size={9} className="shrink-0" />
+                                          Est: {effortEst}
+                                        </span>
+                                      )}
+                                    </div>
+                                  );
+                                })()}
+                                {item.fromWeeklyPlan && (
+                                  <div className="pl-7 pt-1">
+                                    <span className="inline-flex items-center gap-1 bg-blue-100 text-blue-700 border border-blue-200 text-[10px] font-bold px-2 py-0.5 rounded-[5px]">
+                                      <CalendarIcon size={10} />
+                                      From Weekly Report
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* ── Next-day scheduled items — disabled, not included in payload ── */}
+                    {(tomorrowScheduledLoading || (tomorrowFetchDone && dedupedTomorrowItems.length > 0)) && (
+                      <div className="mb-4">
+                        {/* {planningItems.length > 0 && (
+                          <div className="flex items-center gap-3 py-2 mb-3">
+                            <div className="flex-1 h-px bg-gray-100" />
+                            <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Next Day</span>
+                            <div className="flex-1 h-px bg-gray-100" />
+                          </div>
+                        )} */}
+                        {tomorrowScheduledLoading ? (
+                          <div className="flex items-center gap-2 py-3 text-gray-300">
+                            <Loader2 size={13} className="animate-spin shrink-0" />
+                            <span className="text-xs font-medium">Fetching upcoming assignments…</span>
+                          </div>
+                        ) : (
+                          <div className="space-y-4">
+                            {dedupedTomorrowItems.map((item) => (
+                              <div
+                                key={item.id}
+                                className="relative animate-in fade-in slide-in-from-top-1 duration-200"
+                              >
+                                <div className="flex flex-col bg-gray-50 border border-gray-200 rounded-[10px] p-3 cursor-not-allowed select-none">
+                                  <div className="flex items-center gap-3">
+                                    <Star size={18} className="text-gray-300 shrink-0" />
+                                    <span className={cn(
+                                      "text-[10px] font-bold px-1.5 py-0.5 rounded-full uppercase shrink-0",
+                                      item.type === "task"
+                                        ? "bg-[#DA7756]/10 text-[#9e4f36]"
+                                        : item.type === "issue"
+                                          ? "bg-violet-100 text-violet-700"
+                                          : "bg-yellow-100 text-yellow-700"
+                                    )}>
+                                      {item.type}
+                                    </span>
+                                    <span className="flex-1 text-sm font-medium text-gray-500 truncate">
+                                      {item.title}
+                                    </span>
+                                    {item.priority && (
+                                      <span
+                                        className="text-[9px] px-1.5 py-0.5 rounded-full font-bold shrink-0"
+                                        style={{
+                                          backgroundColor: item.priority === "High" ? "#fee2e2" : item.priority === "Medium" ? "#fef3c7" : "#dcfce7",
+                                          color: item.priority === "High" ? "#991b1b" : item.priority === "Medium" ? "#92400e" : "#166534",
+                                        }}
+                                      >
+                                        {item.priority}
+                                      </span>
+                                    )}
+                                  </div>
+                                  {(() => {
+                                    const d = item.originalData;
+                                    const endDate = fmtDate(d?.target_date || d?.due_date || d?.end_date);
+                                    const effortEst = fmtHours(d?.total_allocated_hours || d?.estimated_hour);
+                                    const overdueLabel = getOverdueLabel(d?.target_date || d?.due_date || d?.end_date);
+                                    let timeLeftLabel: string | null = null;
+                                    if (item.type === "issue" && d?.end_date && !overdueLabel) {
+                                      const now = new Date();
+                                      const end = new Date(d.end_date);
+                                      end.setHours(23, 59, 59, 999);
+                                      const diff = end.getTime() - now.getTime();
+                                      if (diff > 0) {
+                                        const days = Math.floor(diff / 86400000);
+                                        const hrs = Math.floor((diff % 86400000) / 3600000);
+                                        const mins = Math.floor((diff % 3600000) / 60000);
+                                        if (days > 0) timeLeftLabel = `${days}d ${hrs}h left`;
+                                        else if (hrs > 0) timeLeftLabel = `${hrs}h ${mins}m left`;
+                                        else timeLeftLabel = `${mins}m left`;
+                                      }
+                                    }
+                                    const hasInfo = endDate || effortEst || overdueLabel || timeLeftLabel;
+                                    if (!hasInfo) return null;
+                                    return (
+                                      <div className="flex items-center gap-3 pl-7 pt-1.5 flex-wrap">
+                                        {endDate && (
+                                          <span className="flex items-center gap-1 text-[10px] text-gray-500">
+                                            <CalendarIcon size={9} className="shrink-0" />
+                                            {endDate}
+                                          </span>
+                                        )}
+                                        {overdueLabel && (
+                                          <span className="flex items-center gap-1 text-[10px] font-semibold text-red-600">
+                                            <AlertCircle size={9} className="shrink-0" />
+                                            {overdueLabel}
+                                          </span>
+                                        )}
+                                        {timeLeftLabel && (
+                                          <span className="flex items-center gap-1 text-[10px] text-blue-600">
+                                            <Clock size={9} className="shrink-0" />
+                                            {timeLeftLabel}
+                                          </span>
+                                        )}
+                                        {effortEst && (
+                                          <span className="flex items-center gap-1 text-[10px] text-gray-500">
+                                            <Clock size={9} className="shrink-0" />
+                                            Est: {effortEst}
+                                          </span>
+                                        )}
+                                      </div>
+                                    );
+                                  })()}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {planningItems.length === 0 && !tomorrowScheduledLoading && dedupedTomorrowItems.length === 0 && (
+                      <div className="flex flex-col items-center gap-4 text-center mb-8">
+                        <div className="flex flex-col items-center gap-3 opacity-30">
+                          <Calendar
+                            size={40}
+                            className="text-[#DA7756]/20"
+                          />
+                          <p className="text-base font-bold text-gray-400 tracking-tight">
+                            Plan your next working day!
+                          </p>
+                        </div>
+                        <p className="text-xs text-gray-500 font-medium -mt-2">
+                          List 3-5 key tasks for {nextDayLabel || "tomorrow"}{" "}
+                          to stay focused.
+                        </p>
+                      </div>
+                    )}
+
+                    {/* <div className="mt-4">
+                      <Button
+                        variant="outline"
+                        className="w-full h-11 border-[#DA7756]/30 text-[#DA7756] font-bold text-sm bg-white hover:bg-[#DA7756]/5 rounded-[8px] flex items-center justify-center gap-2"
+                        onClick={addPlanningItem}
+                      >
+                        <Plus size={18} />
+                        Add Item
+                      </Button>
+                    </div> */}
+                  </CardContent>
+                </Card>
+              </div>
+            )}
+
+            {/* Submission Section */}
+            <Card className="rounded-[16px] border border-[#DA7756]/20 shadow-sm bg-white p-6 mt-6">
+              <div className="flex flex-col gap-6">
+                <div className="flex flex-col md:flex-row items-center justify-between gap-6">
+                  <div className="flex-1 w-full space-y-4">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-sm font-bold text-black">
+                        Self Rating (1-10)
+                      </Label>
+                      <span className="text-sm font-black text-[#DA7756]">
+                        {selfRating[0]}/10
+                      </span>
+                    </div>
+                    <Slider
+                      value={selfRating}
+                      onValueChange={(value) => {
+                        markDraftDirty();
+                        setSelfRating(value);
+                      }}
+                      max={10}
+                      step={1}
+                      className="cursor-pointer [&>span:first-of-type]:h-1.5 [&>span:first-of-type]:bg-[#e5e7eb] [&>span:first-of-type>span]:bg-[#DA7756] [&_[role=slider]]:bg-[#DA7756] [&_[role=slider]]:border-2 [&_[role=slider]]:border-white [&_[role=slider]]:h-5 [&_[role=slider]]:w-5 [&_[role=slider]]:shadow-md [&_[role=slider]]:cursor-pointer [&_[role=slider]]:outline-none"
+                    />
+                  </div>
+                  <div className="flex items-center gap-3 bg-[#DA7756]/5 px-4 py-3 rounded-[10px] border border-[#DA7756]/20 min-w-[150px] justify-center">
+                    <Checkbox
+                      id="absent"
+                      checked={isAbsent}
+                      onCheckedChange={(checked) => {
+                        markDraftDirty();
+                        setIsAbsent(checked as boolean);
+                      }}
+                      className="h-5 w-5 rounded-[4px] border-[#DA7756]/40 data-[state=checked]:bg-[#DA7756] data-[state=checked]:border-[#DA7756]"
+                    />
+                    <label
+                      htmlFor="absent"
+                      className="text-sm font-bold text-[#1a1a1a] cursor-pointer"
+                    >
+                      Mark as Absent
+                    </label>
+                  </div>
+                </div>
+
+                {isAbsent && (
+                  <div className="space-y-4 animate-in fade-in slide-in-from-top-2 duration-300">
+                    <Label className="text-sm font-bold text-gray-700 flex items-center gap-1">
+                      Reason for Absence <span className="text-red-500">*</span>
+                    </Label>
+                    <Input
+                      placeholder="Why are you absent today?"
+                      value={absenceReason}
+                      onChange={(e) => {
+                        markDraftDirty();
+                        setAbsenceReason(e.target.value);
+                      }}
+                      className="h-12 rounded-[10px] border-gray-200 focus:ring-[#22c55e]/20"
+                    />
+                  </div>
+                )}
+
+                <div className="pt-2">
+                  {submitError && (
+                    <div className="mb-4 bg-red-50 text-red-600 px-4 py-3 rounded-xl text-sm font-semibold flex items-center gap-2 border border-red-100">
+                      <AlertCircle size={16} />
+                      {submitError}
+                    </div>
+                  )}
+                  {submitSuccess && (
+                    <div className="mb-4 bg-green-50 text-green-700 px-4 py-3 rounded-xl text-sm font-semibold flex items-center gap-2 border border-green-100">
+                      <CheckCircle2 size={16} />
+                      {currentReportId
+                        ? "Daily report updated successfully. Redirecting to history..."
+                        : "Daily report submitted successfully. Redirecting to history..."}
+                    </div>
+                  )}
+                  <button
+                    className={cn(
+                      "w-full h-[56px] font-black text-[18px] rounded-[14px] transition-all duration-200 ease-in-out border-none flex items-center justify-center gap-2",
+                      isSubmitting
+                        ? "opacity-60 cursor-not-allowed"
+                        : "cursor-pointer hover:-translate-y-1 hover:shadow-[0_8px_20px_rgba(218,119,86,0.35)] active:translate-y-0 active:shadow-sm",
+                      currentReportId
+                        ? "!bg-[#c45f3a] hover:!bg-[#b3532f]"
+                        : "!bg-[#DA7756] hover:!bg-[#c45f3a]"
+                    )}
+                    style={{ color: "#ffffff" }}
+                    onClick={handleSubmit}
+                    disabled={isSubmitting}
+                  >
+                    {isSubmitting ? (
+                      <>
+                        <Loader2
+                          size={20}
+                          className="animate-spin"
+                          style={{ color: "#ffffff" }}
+                        />
+                        <span style={{ color: "#ffffff" }}>
+                          {currentReportId ? "Updating..." : "Submitting..."}
+                        </span>
+                      </>
+                    ) : (
+                      <span style={{ color: "#ffffff" }}>
+                        {currentReportId ? "Update" : "Submit"} Daily Report
+                        (for {selectedDate} {selectedMonth.slice(0, 3)})
+                      </span>
+                    )}
+                  </button>
+                </div>
+              </div>
+            </Card>
+
+            {!isAbsent &&
+              accomplishments.filter((a) => a.completed).length === 0 &&
+              autoAddedAccomplishments.length === 0 && (
+                <p className="mt-4 text-xs text-red-500 text-center font-bold animate-in fade-in duration-500">
+                  Please complete at least one accomplishment before submitting
+                </p>
+              )}
+
+            {/* Live Score Preview Section */}
+            {!isAbsent && (
+              <div className="mt-8 space-y-4 animate-in fade-in slide-in-from-bottom-4 duration-500">
+                <Card className="rounded-[16px] border border-[#DA7756]/20 shadow-sm overflow-hidden bg-white">
+                  <CardContent className="p-6 space-y-6">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <div className="bg-[#DA7756]/10 p-1.5 rounded-full">
+                          <Target size={18} className="text-[#DA7756]" />
+                        </div>
+                        <h3 className="text-sm font-bold text-[#1a1a1a] flex items-center gap-1.5">
+                          Live Score Preview
+                          <HelpCircle
+                            size={14}
+                            className="text-[#DA7756]/60 cursor-pointer"
+                          />
+                        </h3>
+                      </div>
+                      <span className="text-3xl font-black text-[#DA7756] tracking-tighter">
+                        {dailyScore.totalScore}/100
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
+                      {[
+                        {
+                          label: "KPIs",
+                          score: `${dailyScore.kpiScore}/20`,
+                          color: "text-green-600",
+                        },
+                        {
+                          label: "Accomplishments",
+                          score: `${dailyScore.accomplishmentsScore}/20`,
+                          color: "text-purple-600",
+                        },
+                        {
+                          label: "Tasks",
+                          score: `${dailyScore.tasksIssuesScore}/20`,
+                          color: "text-[#ea580c]",
+                        },
+                        {
+                          label: "Planning",
+                          score: `${dailyScore.planningScore}/20`,
+                          color: "text-blue-600",
+                        },
+                        {
+                          label: "Timing",
+                          score: `${dailyScore.timingScore}/20`,
+                          color: "text-orange-600",
+                        },
+                      ].map((item, idx) => (
+                        <div
+                          key={idx}
+                          className="bg-[#fafafa] p-4 rounded-[10px] border border-[#f3f4f6] flex flex-col items-center gap-1 shadow-sm"
+                        >
+                          <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
+                            {item.label}
+                          </span>
+                          <span
+                            className={cn(
+                              "text-xl font-black tracking-tight",
+                              item.color
+                            )}
+                          >
+                            {item.score}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="pt-4 border-t border-[#DA7756]/10">
+                      <div
+                        className="flex items-center justify-between text-gray-400 group cursor-pointer hover:text-[#DA7756] transition-colors"
+                        onClick={() =>
+                          setIsDetailedScoreExpanded(!isDetailedScoreExpanded)
+                        }
+                      >
+                        <span className="text-xs font-bold tracking-tight">
+                          Detailed Score Calculation{" "}
+                          <span className="font-medium opacity-60">
+                            (Click here to{" "}
+                            {isDetailedScoreExpanded ? "collapse" : "expand"})
+                          </span>
+                        </span>
+                        <ChevronRight
+                          size={18}
+                          className={cn(
+                            "transition-transform duration-300",
+                            isDetailedScoreExpanded ? "-rotate-90" : "rotate-90"
+                          )}
+                        />
+                      </div>
+                    </div>
+
+                    {isDetailedScoreExpanded && (
+                      <div className="space-y-6 pt-4 animate-in fade-in slide-in-from-top-4 duration-500">
+                        <div className="bg-[#fafafa] rounded-[10px] border border-[#f3f4f6] p-6 space-y-4">
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                              <Target size={16} className="text-green-600" />
+                              <span className="text-xs font-black text-green-900 uppercase tracking-widest">
+                                Daily KPI Achievement
+                              </span>
+                            </div>
+                            <span className="text-xs font-black text-green-600">
+                              {dailyScore.kpiScore}/
+                              {dailyScore.details.kpi.maxPoints} pts
+                            </span>
+                          </div>
+                          <div className="space-y-2.5 pl-6 border-l-2 border-green-50">
+                            {dailyScore.details.kpi.hasKPIs ? (
+                              <>
+                                {dailyScore.details.kpi.kpis.map(
+                                  (kpi: any, idx: number) => (
+                                    <div
+                                      key={idx}
+                                      className="flex items-center justify-between text-[11px] font-bold text-gray-500"
+                                    >
+                                      <span>• {kpi.name}:</span>
+                                      <span className="text-gray-900">
+                                        {kpi.achievement.toFixed(1)}% ={" "}
+                                        {kpi.points.toFixed(2)} pts
+                                      </span>
+                                    </div>
+                                  )
+                                )}
+                                <div className="flex items-center justify-between text-[11px] font-black text-green-900 pt-1 border-t border-gray-50">
+                                  <span>Average Achievement:</span>
+                                  <span>
+                                    {dailyScore.details.kpi.averageAchievement.toFixed(
+                                      1
+                                    )}
+                                    %
+                                  </span>
+                                </div>
+                              </>
+                            ) : (
+                              <div className="text-[11px] font-bold text-gray-500 italic">
+                                No KPIs for this date
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="bg-[#fafafa] rounded-[10px] border border-[#f3f4f6] p-6 space-y-4">
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                              <ListTodo size={16} className="text-purple-600" />
+                              <span className="text-xs font-black text-purple-900 uppercase tracking-widest">
+                                Accomplishments
+                              </span>
+                            </div>
+                            <span className="text-xs font-black text-purple-600">
+                              {dailyScore.accomplishmentsScore}/
+                              {dailyScore.details.accomplishments.maxPoints} pts
+                            </span>
+                          </div>
+                          <div className="space-y-2.5 pl-6 border-l-2 border-[#DA7756]/10">
+                            {dailyScore.details.accomplishments.itemBreakdown &&
+                              dailyScore.details.accomplishments.itemBreakdown.length >
+                              0 ? (
+                              <div className="space-y-1.5">
+                                {dailyScore.details.accomplishments.itemBreakdown.map(
+                                  (item) => {
+                                    const completedPoints = item.completed ? 3 : 0;
+                                    const starPoints = item.completed && item.starred ? 2 : 0;
+
+                                    return (
+                                      <div
+                                        key={item.id}
+                                        className="rounded-[10px] border border-purple-100 bg-white px-3 py-2 text-[10px] font-bold text-gray-600"
+                                      >
+                                        <div className="flex items-center justify-between gap-3">
+                                          <span className="min-w-0 flex-1 truncate text-gray-700">
+                                            {item.text}
+                                          </span>
+                                          <span className="shrink-0 font-black text-purple-700">
+                                            {item.points} pts
+                                          </span>
+                                        </div>
+                                        <div className="mt-1 flex flex-wrap items-center gap-2 text-[9px] text-gray-500">
+                                          <span>
+                                            Completed: {completedPoints} pts
+                                          </span>
+                                          {starPoints > 0 && (
+                                            <span className="flex items-center gap-1 text-[#b45309]">
+                                              <Star
+                                                size={10}
+                                                className="fill-[#eab308] text-[#eab308]"
+                                              />
+                                              Star: +{starPoints} pts
+                                            </span>
+                                          )}
+                                          <span className="font-black text-purple-700">
+                                            Running total: {item.cumulativePoints} pts
+                                          </span>
+                                        </div>
+                                      </div>
+                                    );
+                                  }
+                                )}
+                              </div>
+                            ) : (
+                              <>
+                                <div className="flex items-center justify-between text-[11px] font-bold text-gray-500">
+                                  <span>• Completed items:</span>
+                                  <span className="text-gray-900">
+                                    {
+                                      dailyScore.details.accomplishments
+                                        .completedItems
+                                    }
+                                    /{dailyScore.details.accomplishments.totalItems}{" "}
+                                    items
+                                  </span>
+                                </div>
+                                <div className="flex items-center justify-between text-[11px] font-bold text-gray-500">
+                                  <span>• Completion rate:</span>
+                                  <span className="text-gray-900">
+                                    {dailyScore.details.accomplishments.completionPercentage.toFixed(
+                                      0
+                                    )}
+                                    %
+                                  </span>
+                                </div>
+                              </>
+                            )}
+                            <div className="flex items-center justify-between text-[11px] font-black text-purple-900 pt-1 border-t border-gray-50">
+                              <span>Total earned:</span>
+                              <span>
+                                {dailyScore.accomplishmentsScore} pts (max{" "}
+                                {dailyScore.details.accomplishments.maxPoints})
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="bg-[#fafafa] rounded-[10px] border border-[#f3f4f6] p-6 space-y-4">
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                              <CheckSquare
+                                size={16}
+                                className="text-[#ea580c]"
+                              />
+                              <span className="text-xs font-black text-[#ea580c] uppercase tracking-widest">
+                                Tasks, Issues & Todos
+                              </span>
+                            </div>
+                            <span className="text-xs font-black text-[#ea580c]">
+                              {dailyScore.tasksIssuesScore}/
+                              {dailyScore.details.tasksIssues.maxPoints} pts
+                            </span>
+                          </div>
+                          <div className="bg-slate-50/50 rounded-[12px] border border-slate-100 p-4 space-y-3">
+                            <p className="text-[11px] font-black text-[#1e40af] uppercase tracking-widest mb-2">
+                              Score Calculation:
+                            </p>
+                            <div className="space-y-2">
+                              <div className="flex items-center justify-between text-[11px] font-bold text-gray-500">
+                                <span className="flex items-center gap-2">
+                                  <CheckCircle2
+                                    size={12}
+                                    className="text-green-500"
+                                  />{" "}
+                                  Closed On Time (
+                                  {
+                                    dailyScore.details.tasksIssues
+                                      .closedOnTimeCount
+                                  }{" "}
+                                  × 5 pts)
+                                </span>
+                                <span className="text-green-600">
+                                  +
+                                  {dailyScore.details.tasksIssues
+                                    .closedOnTimeCount * 5}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between text-[11px] font-bold text-gray-500">
+                                <span className="flex items-center gap-2">
+                                  <Clock
+                                    size={12}
+                                    className="text-orange-500"
+                                  />{" "}
+                                  Closed Late (
+                                  {
+                                    dailyScore.details.tasksIssues
+                                      .closedLateCount
+                                  }{" "}
+                                  × 2 pts)
+                                </span>
+                                <span className="text-orange-600">
+                                  +
+                                  {dailyScore.details.tasksIssues
+                                    .closedLateCount * 2}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between text-[11px] font-bold text-gray-500">
+                                <span className="flex items-center gap-2">
+                                  <TrendingUp
+                                    size={12}
+                                    className="text-blue-500"
+                                  />{" "}
+                                  New Issues (
+                                  {
+                                    dailyScore.details.tasksIssues
+                                      .newIssuesCount
+                                  }{" "}
+                                  × 2 pts, max 10)
+                                </span>
+                                <span className="text-blue-600">
+                                  +
+                                  {Math.min(
+                                    dailyScore.details.tasksIssues
+                                      .newIssuesCount * 2,
+                                    10
+                                  )}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between text-[11px] font-black text-gray-900 pt-1 border-t border-gray-100">
+                                <span>Subtotal (Positive)</span>
+                                <span>
+                                  +
+                                  {
+                                    dailyScore.details.tasksIssues
+                                      .positivePoints
+                                  }
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between text-[11px] font-bold text-red-500">
+                                <span className="flex items-center gap-2">
+                                  <AlertCircle
+                                    size={12}
+                                    className="text-red-500"
+                                  />{" "}
+                                  Overdue Penalty (
+                                  {dailyScore.details.tasksIssues.overdueCount}{" "}
+                                  × 5 pts, max -15)
+                                </span>
+                                <span>
+                                  {dailyScore.details.tasksIssues.penaltyPoints}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between text-[11px] font-black text-gray-900 pt-1 border-t border-gray-200">
+                                <span className="text-sm">Final Score</span>
+                                <span className="text-[#ea580c]">
+                                  {dailyScore.tasksIssuesScore}/
+                                  {dailyScore.details.tasksIssues.maxPoints} pts
+                                </span>
+                              </div>
+                            </div>
+                            <p className="text-[9px] text-gray-400 font-medium italic mt-2 leading-relaxed">
+                              Note: Only tasks/issues closed on the report day
+                              or new issues reported on that day are counted.
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="bg-[#fafafa] rounded-[10px] border border-[#f3f4f6] p-6 space-y-4">
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                              <CalendarCheck
+                                size={16}
+                                className="text-blue-600"
+                              />
+                              <span className="text-xs font-black text-blue-900 uppercase tracking-widest">
+                                Planning for Next Day
+                              </span>
+                            </div>
+                            <span className="text-xs font-black text-blue-600">
+                              {dailyScore.planningScore}/
+                              {dailyScore.details.planning.maxPoints} pts
+                            </span>
+                          </div>
+                          <div className="space-y-2.5 pl-6 border-l-2 border-[#DA7756]/10">
+                            <div className="flex items-center justify-between text-[11px] font-bold text-gray-500">
+                              <span>• Plan items:</span>
+                              <span className="text-gray-900">
+                                {dailyScore.details.planning.regularItems} × 2
+                                pts ={" "}
+                                {dailyScore.details.planning.regularItems * 2}{" "}
+                                pts
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between text-[11px] font-bold text-gray-500">
+                              <span className="flex items-center gap-2">
+                                •{" "}
+                                <Star
+                                  size={12}
+                                  className="text-[#eab308] fill-[#eab308]"
+                                />{" "}
+                                Star bonus:
+                              </span>
+                              <span className="text-gray-900">
+                                {dailyScore.details.planning.starredItems} × 1
+                                pts ={" "}
+                                {dailyScore.details.planning.starredItems * 1}{" "}
+                                pts
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between text-[11px] font-black text-blue-900 pt-1 border-t border-gray-50">
+                              <span>Total earned:</span>
+                              <span>
+                                {dailyScore.planningScore}/
+                                {dailyScore.details.planning.maxPoints} pts
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="bg-[#fafafa] rounded-[10px] border border-[#f3f4f6] p-6 space-y-4">
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                              <Clock size={16} className="text-orange-600" />
+                              <span className="text-xs font-black text-orange-900 uppercase tracking-widest">
+                                Submission Timing
+                              </span>
+                            </div>
+                            <span className="text-xs font-black text-orange-600">
+                              {dailyScore.timingScore}/
+                              {dailyScore.details.timing.maxPoints} pts
+                            </span>
+                          </div>
+                          <div className="space-y-2.5 pl-6 border-l-2 border-orange-50">
+                            <div className="flex items-center justify-between text-[11px] font-bold text-gray-500">
+                              <span>• Submission Time:</span>
+                              <span className="text-gray-900 font-bold">
+                                {dailyScore.details.timing.submissionTime}
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between text-[11px] font-bold text-gray-500">
+                              <span>• Points Awarded:</span>
+                              <span className="text-orange-600 font-bold">
+                                {dailyScore.timingScore} pts
+                              </span>
+                            </div>
+                            <p className="text-[9px] text-gray-400 font-medium italic pt-2 border-t border-gray-100">
+                              Note: Submission timing score is calculated based
+                              on when the report is actually submitted.
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex justify-center">
+                      <div className="flex items-center gap-1.5 text-[10px] text-gray-400 font-bold uppercase tracking-wider bg-[#DA7756]/5 px-4 py-1.5 rounded-full">
+                        <Zap
+                          size={12}
+                          className="text-orange-700 fill-orange-700"
+                        />
+                        <span>
+                          This is a live preview. Final score calculated after
+                          submission.
+                        </span>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              </div>
+            )}
+
+            <div className="mt-8">
+              <div
+                className={cn(
+                  "bg-[#DA7756]/5 border border-[#DA7756]/20 rounded-[14px] overflow-hidden transition-all duration-300 shadow-sm",
+                  isScoreInfoExpanded ? "max-h-[3000px]" : "max-h-[80px]"
+                )}
+              >
+                <div
+                  className="p-4 flex items-center justify-between cursor-pointer hover:bg-[#DA7756]/10 transition-all border-b border-transparent"
+                  onClick={() => setIsScoreInfoExpanded(!isScoreInfoExpanded)}
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="bg-white p-1.5 rounded-full shadow-sm">
+                      <HelpCircle size={18} className="text-[#DA7756]" />
+                    </div>
+                    <span className="text-sm font-bold text-[#1a1a1a] tracking-tight">
+                      How is the Automated Daily Score Calculated?
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {!isScoreInfoExpanded && (
+                      <span className="text-xs font-bold text-[#DA7756] uppercase tracking-wider">
+                        Click to Expand
+                      </span>
+                    )}
+                    <ChevronRight
+                      size={18}
+                      className={cn(
+                        "text-[#DA7756]/60 transition-transform duration-300",
+                        isScoreInfoExpanded ? "-rotate-90" : "rotate-90"
+                      )}
+                    />
+                  </div>
+                </div>
+
+                {isScoreInfoExpanded && (
+                  <div className="p-8 space-y-8 animate-in fade-in slide-in-from-top-4 duration-500">
+                    <div className="grid grid-cols-1 gap-6">
+                      {[
+                        {
+                          icon: (
+                            <TrendingUp size={20} className="text-[#DA7756]" />
+                          ),
+                          bg: "bg-[#DA7756]/10 border-[#DA7756]/20",
+                          title: "1. Daily KPI Achievement (Max 20 points)",
+                          titleColor: "text-[#1a1a1a]",
+                          desc: (
+                            <>
+                              Calculated as:{" "}
+                              <span className="font-bold text-slate-700">
+                                Max Points × (Average Achievement % ÷ 100)
+                              </span>
+                            </>
+                          ),
+                          items: [
+                            "100% achievement: 20 points",
+                            "90% achievement: 18 points",
+                            "75% achievement: 15 points",
+                            "50% achievement: 10 points",
+                          ],
+                          note: "* If a KPI has target 0 but actual is positive, it's counted as 100% achievement.",
+                        },
+                        {
+                          icon: (
+                            <CheckCircle2
+                              size={20}
+                              className="text-[#10b981]"
+                            />
+                          ),
+                          bg: "bg-[#ecfdf5] border-green-100",
+                          title:
+                            "2. Daily Checklist Achievement (Max 10 points)",
+                          titleColor: "text-[#065f46]",
+                          desc: "Points awarded proportionally based on percentage of daily KRA items completed.",
+                        },
+                        {
+                          icon: (
+                            <ListTodo size={20} className="text-[#DA7756]" />
+                          ),
+                          bg: "bg-[#DA7756]/10 border-[#DA7756]/20",
+                          title: "3. Accomplishments (Max 10 points)",
+                          titleColor: "text-[#1a1a1a]",
+                          desc: "Points awarded proportionally based on percentage of accomplishments marked as completed.",
+                        },
+                      ].map(
+                        (
+                          { icon, bg, title, titleColor, desc, items, note },
+                          i
+                        ) => (
+                          <div key={i} className="flex gap-4">
+                            <div
+                              className={cn(
+                                "h-10 w-10 rounded-[10px] flex items-center justify-center shrink-0 border",
+                                bg
+                              )}
+                            >
+                              {icon}
+                            </div>
+                            <div className="space-y-1">
+                              <h4
+                                className={cn(
+                                  "text-sm font-bold tracking-tight",
+                                  titleColor
+                                )}
+                              >
+                                {title}
+                              </h4>
+                              <p className="text-xs text-slate-500 font-medium leading-relaxed italic">
+                                {desc}
+                              </p>
+                              {items && (
+                                <ul className="space-y-1.5 text-xs text-slate-600 font-medium list-disc pl-4">
+                                  {items.map((item, j) => (
+                                    <li key={j}>{item}</li>
+                                  ))}
+                                </ul>
+                              )}
+                              {note && (
+                                <p className="text-[11px] text-[#DA7756] font-bold italic opacity-70">
+                                  {note}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        )
+                      )}
+
+                      <div className="flex gap-4">
+                        <div className="bg-[#fff7ed] h-10 w-10 rounded-[10px] flex items-center justify-center shrink-0 border border-orange-100">
+                          <CheckSquare size={20} className="text-[#ea580c]" />
+                        </div>
+                        <div className="space-y-2">
+                          <h4 className="text-sm font-bold text-[#9a3412] tracking-tight">
+                            4. Tasks & Issues (Max 20 points)
+                          </h4>
+                          <ul className="space-y-1.5 text-xs text-slate-600 font-medium list-disc pl-4 leading-relaxed">
+                            <li>
+                              Task/issue closed on report day (within target
+                              date):{" "}
+                              <span className="text-green-600 font-bold">
+                                +5 points each
+                              </span>
+                            </li>
+                            <li>
+                              Task/issue closed on report day (after target
+                              date):{" "}
+                              <span className="text-blue-600 font-bold">
+                                +2 points each
+                              </span>
+                            </li>
+                            <li>
+                              New issue reported on report day:{" "}
+                              <span className="text-blue-600 font-bold">
+                                +2 points each (max 10 points)
+                              </span>
+                            </li>
+                            <li>
+                              Overdue tasks/issues:{" "}
+                              <span className="text-red-600 font-bold">
+                                -5 points each (max -15 deduction)
+                              </span>
+                            </li>
+                          </ul>
+                        </div>
+                      </div>
+
+                      <div className="flex gap-4">
+                        <div className="bg-[#ecfeff] h-10 w-10 rounded-[10px] flex items-center justify-center shrink-0 border border-cyan-100">
+                          <Calendar size={20} className="text-cyan-600" />
+                        </div>
+                        <div className="space-y-2">
+                          <h4 className="text-sm font-bold text-[#164e63] tracking-tight">
+                            5. Items Planned for Coming Day (Max 20 points)
+                          </h4>
+                          <ul className="space-y-1.5 text-xs text-slate-600 font-medium list-disc pl-4 leading-relaxed">
+                            <li>
+                              Regular items:{" "}
+                              <span className="text-slate-900 font-bold">
+                                +2 points each
+                              </span>
+                            </li>
+                            <li>
+                              <span className="inline-flex items-center gap-1">
+                                <Star
+                                  size={12}
+                                  className="text-[#eab308] fill-[#eab308]"
+                                />{" "}
+                                Starred items:
+                              </span>{" "}
+                              <span className="text-slate-900 font-bold">
+                                +1 extra point each (max 3 stars)
+                              </span>
+                            </li>
+                          </ul>
+                        </div>
+                      </div>
+
+                      <div className="flex gap-4">
+                        <div className="bg-[#fffbeb] h-10 w-10 rounded-[10px] flex items-center justify-center shrink-0 border border-yellow-100">
+                          <Clock size={20} className="text-yellow-600" />
+                        </div>
+                        <div className="space-y-2">
+                          <h4 className="text-sm font-bold text-yellow-900 tracking-tight">
+                            6. Report Timing (Max 20 points)
+                          </h4>
+                          <ul className="space-y-1.5 text-xs text-slate-600 font-medium list-disc pl-4">
+                            {[
+                              "Submitted by 7pm same day: 20 points",
+                              "Submitted by 11:59pm same day: 15 points",
+                              "Submitted 12am-7am next day: 10 points",
+                              "Submitted 7am-9am next day: 5 points",
+                              "Submitted after 9am next day: 0 points",
+                            ].map((t, i) => (
+                              <li key={i}>
+                                <span className="text-slate-900 font-bold">
+                                  {t}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="bg-[#DA7756]/5 border border-[#DA7756]/20 rounded-[14px] p-6 space-y-3">
+                      <div className="flex items-center gap-2 mb-2">
+                        <div className="bg-white p-1 rounded-md shadow-sm">
+                          <BarChart3 size={16} className="text-[#DA7756]" />
+                        </div>
+                        <span className="text-sm font-black text-[#1a1a1a] uppercase tracking-widest">
+                          Dynamic Point Allocation
+                        </span>
+                      </div>
+                      <ul className="space-y-2 text-xs text-[#1a1a1a]/70 font-medium leading-relaxed">
+                        <li className="flex items-start gap-2">
+                          <span className="font-bold text-[#DA7756]">•</span>
+                          <span>
+                            <span className="font-black text-[#1a1a1a]">
+                              No Checklist Items:
+                            </span>{" "}
+                            Accomplishments get +10 bonus points (max 20)
+                          </span>
+                        </li>
+                        <li className="flex items-start gap-2">
+                          <span className="font-bold text-[#DA7756]">•</span>
+                          <span>
+                            <span className="font-black text-[#1a1a1a]">No Daily KPIs:</span>{" "}
+                            Accomplishments, Tasks, Planning, and Timing each
+                            get +5 bonus points
+                          </span>
+                        </li>
+                      </ul>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </TabsContent>
+
+          <TabsContent value="history" className="mt-0 pt-0">
+            {isHistoryLoading ? (
+              <Card className="p-20 flex flex-col items-center justify-center bg-white border border-gray-100 rounded-[16px]">
+                <Loader2
+                  size={40}
+                  className="text-[#DA7756]/40 animate-spin mb-4"
+                />
+                <p className="text-gray-500 font-bold">
+                  Loading your report history...
+                </p>
+              </Card>
+            ) : reportsList.length > 0 ? (
+              <div className="space-y-4">
+                <div className="flex flex-col gap-6">
+                  {reportsList.map((report) => (
+                    <Card
+                      key={report.id}
+                      className="bg-white border border-[#DA7756]/20 rounded-[16px] shadow-sm overflow-hidden transition-all"
+                    >
+                      <div className="p-6">
+                        <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-4 mb-6">
+                          <div>
+                            <h2 className="text-xl font-medium text-[#1a1a1a]">
+                              {new Date(report.start_date).toLocaleDateString(
+                                "en-US",
+                                {
+                                  weekday: "long",
+                                  month: "long",
+                                  day: "numeric",
+                                  year: "numeric",
+                                }
+                              )}
+                            </h2>
+                            <p className="text-sm text-gray-500 mt-2">
+                              By: {user?.firstname} {user?.lastname}
+                            </p>
+                          </div>
+                          <div className="flex items-start gap-4">
+                            <div className="flex flex-col items-end gap-2">
+                              <Badge className="bg-[#f59e0b] hover:bg-[#f59e0b] text-white px-2.5 py-1.5 rounded-[4px] border-none text-xs font-bold flex items-center justify-center gap-1.5 w-fit shadow-sm">
+                                <Star size={12} className="fill-white" />
+                                {report.report_data?.details?.self_rating ??
+                                  report.report_data?.self_rating ??
+                                  report.self_rating ??
+                                  0}
+                                /10
+                              </Badge>
+                              <Badge className="bg-[#dc2626] hover:bg-[#dc2626] text-white px-2.5 py-1.5 rounded-[4px] border-none text-xs font-bold flex items-center justify-center gap-1.5 w-fit shadow-sm">
+                                <Target size={12} className="fill-white" />
+                                {report.report_data?.total_score || 0}/100
+                              </Badge>
+                              <Badge
+                                variant="outline"
+                                className="text-gray-600 bg-white border border-gray-200 px-2 py-0.5 rounded-[4px] text-[11px] font-medium w-fit mt-1"
+                              >
+                                {new Date(report.created_at).toLocaleTimeString(
+                                  "en-US",
+                                  { hour: "numeric", minute: "2-digit" }
+                                )}
+                              </Badge>
+                            </div>
+                            <div className="flex flex-col gap-2">
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="h-8 px-4 text-[#DA7756] border-[#DA7756]/30 hover:bg-[#DA7756]/5 text-xs font-medium rounded-[4px] flex items-center justify-center gap-2 shadow-sm min-w-[85px]"
+                                onClick={() => {
+                                  const date = new Date(report.start_date);
+                                  const formattedDate =
+                                    date.toLocaleDateString("en-CA");
+                                  setStartDate(formattedDate);
+                                  setSelectedDate(
+                                    date.getDate().toString().padStart(2, "0")
+                                  );
+                                  setSelectedMonth(
+                                    date.toLocaleString("default", {
+                                      month: "long",
+                                    })
+                                  );
+                                  setSelectedYear(
+                                    date.getFullYear().toString()
+                                  );
+                                  setCurrentReportId(report.id);
+                                  if (
+                                    report.report_data?.accomplishments?.items
+                                  ) {
+                                    setAccomplishments(
+                                      getNonEmptyReportItems(
+                                        report.report_data.accomplishments.items
+                                      )
+                                        .map((ach: any, idx: number) => ({
+                                          id: `fetched-ach-${idx}`,
+                                          text: getReportItemText(ach),
+                                          completed: true,
+                                          starred: false,
+                                          fromYesterday: false,
+                                        }))
+                                    );
+                                  } else {
+                                    setAccomplishments([]);
+                                  }
+                                  if (report.report_data?.tomorrow_plan) {
+                                    setPlanningItems(
+                                      getNonEmptyReportItems(
+                                        report.report_data.tomorrow_plan
+                                      )
+                                        .map((p: any, idx: number) => ({
+                                          id: `fetched-plan-${idx}`,
+                                          text: getReportItemText(p),
+                                          starred: false,
+                                        }))
+                                    );
+                                  } else {
+                                    setPlanningItems([]);
+                                  }
+                                  if (report.report_data?.past_kpis) {
+                                    const entries: { [key: number]: string } =
+                                      {};
+                                    report.report_data.past_kpis.forEach(
+                                      (kpiEntry: any) => {
+                                        entries[kpiEntry.kpi_id] =
+                                          kpiEntry.actual_value.toString();
+                                      }
+                                    );
+                                    setKpiEntries(entries);
+                                  } else {
+                                    setKpiEntries({});
+                                  }
+                                  if (report.is_absent !== undefined)
+                                    setIsAbsent(report.is_absent);
+                                  if (report.description)
+                                    setAbsenceReason(report.description);
+                                  if (report.self_rating !== undefined)
+                                    setSelfRating([report.self_rating]);
+                                  setActiveTab("submit");
+                                  window.scrollTo({
+                                    top: 0,
+                                    behavior: "smooth",
+                                  });
+                                }}
+                              >
+                                <Edit size={14} className="text-[#DA7756]" />{" "}
+                                Edit
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="h-8 px-4 text-red-600 border-gray-200 hover:bg-red-50 text-xs font-medium rounded-[4px] flex items-center justify-center gap-2 shadow-sm min-w-[85px]"
+                                onClick={async () => {
+                                  if (
+                                    !window.confirm(
+                                      "Are you sure you want to delete this report?"
+                                    )
+                                  )
+                                    return;
+                                  try {
+                                    const baseUrl =
+                                      getBaseUrl() ??
+                                      "https://fm-uat-api.lockated.com";
+                                    const token = getToken();
+                                    await axios.delete(
+                                      `${baseUrl.replace(/\/+$/, "")}/user_journals/${report.id}.json`,
+                                      {
+                                        headers: {
+                                          Authorization: `Bearer ${token}`,
+                                        },
+                                      }
+                                    );
+                                    const deletedDateKey = getReportDateKey(
+                                      report.start_date
+                                    );
+                                    deletedReportIdsRef.current.add(
+                                      Number(report.id)
+                                    );
+                                    deletedReportDatesRef.current.add(
+                                      deletedDateKey
+                                    );
+                                    clearStoredDraftsForDate(deletedDateKey);
+                                    setReportsList((prev) =>
+                                      prev.filter(
+                                        (item) =>
+                                          item.id !== report.id &&
+                                          getReportDateKey(item.start_date) !==
+                                          deletedDateKey
+                                      )
+                                    );
+                                    const deletedDate = new Date(
+                                      `${deletedDateKey}T00:00:00`
+                                    );
+                                    if (!Number.isNaN(deletedDate.getTime())) {
+                                      setStartDate(deletedDateKey);
+                                      setSelectedDate(
+                                        deletedDate
+                                          .getDate()
+                                          .toString()
+                                          .padStart(2, "0")
+                                      );
+                                      setSelectedMonth(
+                                        deletedDate.toLocaleString("default", {
+                                          month: "long",
+                                        })
+                                      );
+                                      setSelectedYear(
+                                        deletedDate.getFullYear().toString()
+                                      );
+                                    }
+                                    resetReportFormState();
+                                    toast.success("Report deleted");
+                                  } catch (err) {
+                                    console.error("Delete failed:", err);
+                                    toast.error("Failed to delete report");
+                                  }
+                                }}
+                              >
+                                <Trash2 size={14} className="text-red-500" />{" "}
+                                Delete
+                              </Button>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="bg-[#DA7756]/5 border border-[#DA7756]/20 rounded-[10px] p-4 mb-6">
+                          <div className="flex items-center justify-between mb-3">
+                            <div className="flex items-center gap-2">
+                              <BarChart3 size={14} className="text-[#DA7756]" />
+                              <span className="text-xs font-bold text-[#1a1a1a]">
+                                Score Breakdown
+                              </span>
+                            </div>
+                            <span className="text-sm font-black text-[#DA7756]">
+                              Total: {report.report_data?.total_score ?? 0}/100
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
+                            {[
+                              {
+                                label: "KPIs",
+                                value: report.report_data?.sections?.kpi_achievement ?? 0,
+                                color: "text-[#DA7756]",
+                                bg: "bg-[#DA7756]/5 border-[#DA7756]/20",
+                              },
+                              {
+                                label: "Accomplishments",
+                                value: report.report_data?.sections?.accomplishments ?? 0,
+                                color: "text-[#DA7756]",
+                                bg: "bg-[#DA7756]/5 border-[#DA7756]/20",
+                              },
+                              {
+                                label: "Tasks & Issues",
+                                value: report.report_data?.sections?.tasks_issues_todos ?? 0,
+                                color: "text-[#DA7756]",
+                                bg: "bg-[#DA7756]/5 border-[#DA7756]/20",
+                              },
+                              {
+                                label: "Planning",
+                                value: report.report_data?.sections?.planning ?? 0,
+                                color: "text-[#DA7756]",
+                                bg: "bg-[#DA7756]/5 border-[#DA7756]/20",
+                              },
+                              {
+                                label: "Timing",
+                                value: report.report_data?.sections?.timing ?? 0,
+                                color: "text-[#DA7756]",
+                                bg: "bg-[#DA7756]/5 border-[#DA7756]/20",
+                              },
+                            ].map(({ label, value, color, bg }) => (
+                              <div
+                                key={label}
+                                className={cn(
+                                  "border rounded-[8px] py-3 px-2 flex flex-col items-center justify-center shadow-sm gap-0.5",
+                                  bg
+                                )}
+                              >
+                                <p className="text-[10px] text-gray-500 font-bold uppercase tracking-wider text-center">
+                                  {label}
+                                </p>
+                                <p className={cn("text-lg font-black", color)}>
+                                  {value}/20
+                                </p>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+
+                        {report.report_data?.past_kpis &&
+                          report.report_data.past_kpis.length > 0 && (
+                            <div className="bg-[#DA7756]/5 border border-[#DA7756]/20 rounded-[10px] p-4 mb-6">
+                              <div className="flex items-center gap-2 mb-3">
+                                <TrendingUp
+                                  size={14}
+                                  className="text-[#DA7756]"
+                                />
+                                <span className="text-xs font-bold text-[#1a1a1a]">
+                                  Daily KPIs
+                                </span>
+                              </div>
+                              <div className="space-y-3">
+                                {report.report_data.past_kpis.map(
+                                  (kpi: any, idx: number) => {
+                                    const achievement =
+                                      parseFloat(kpi.target_value) > 0
+                                        ? (parseFloat(kpi.actual_value) /
+                                          parseFloat(kpi.target_value)) *
+                                        100
+                                        : 0;
+                                    const displayAchievement = Math.min(
+                                      achievement,
+                                      100
+                                    );
+                                    return (
+                                      <div
+                                        key={idx}
+                                        className="bg-white border border-amber-100 rounded-[6px] p-3 shadow-sm"
+                                      >
+                                        <div className="flex items-center justify-between mb-2">
+                                          <span className="text-sm font-semibold text-gray-800">
+                                            {kpi.notes}
+                                          </span>
+                                          <Badge className="bg-[#DA7756]/10 text-[#DA7756] text-[10px] font-bold px-2 py-0.5 border-none rounded-[4px]">
+                                            {displayAchievement.toFixed(0)}%
+                                          </Badge>
+                                        </div>
+                                        <div className="w-full bg-gray-200 rounded-full h-2 overflow-hidden">
+                                          <div
+                                            className="bg-gradient-to-r from-[#DA7756] to-[#c45f3a] h-full rounded-full transition-all"
+                                            style={{
+                                              width: `${displayAchievement}%`,
+                                            }}
+                                          />
+                                        </div>
+                                        <p className="text-xs text-gray-500 mt-1">
+                                          {kpi.actual_value} /{" "}
+                                          {kpi.target_value}
+                                        </p>
+                                      </div>
+                                    );
+                                  }
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                        {/* {report.report_data?.tasks_issues &&
+                          report.report_data.tasks_issues.filter((item: any) => item.status === "completed").length > 0 && (
+                            <div className="bg-[#DA7756]/5 border border-[#DA7756]/20 rounded-[10px] p-4 mb-6">
+                              <div className="flex items-center gap-2 mb-3">
+                                <CheckSquare
+                                  size={14}
+                                  className="text-[#DA7756]"
+                                />
+                                <span className="text-xs font-bold text-[#1a1a1a]">
+                                  Completed Tasks & Issues
+                                </span>
+                              </div>
+                              <div className="space-y-2">
+                                {report.report_data.tasks_issues
+                                  .filter((item: any) => item.status === "completed")
+                                  .map(
+                                    (item: any, idx: number) => (
+                                      <div
+                                        key={idx}
+                                        className="bg-white border border-red-100 rounded-[6px] p-3 shadow-sm flex items-start gap-2"
+                                      >
+                                        <span className="text-red-600 font-bold mt-0.5">
+                                          ✓
+                                        </span>
+                                        <span className="text-sm text-gray-700">
+                                          {item.name ||
+                                            item.title ||
+                                            item.originalData?.title ||
+                                            item.originalData?.name ||
+                                            "Unnamed Item"}
+                                        </span>
+                                      </div>
+                                    )
+                                  )}
+                              </div>
+                            </div>
+                          )} */}
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          <div className="border border-[#DA7756]/20 rounded-[10px] overflow-hidden bg-[#DA7756]/5">
+                            <div className="px-4 py-3 border-b border-[#DA7756]/20 flex items-center gap-2">
+                              <CheckCircle2
+                                size={16}
+                                className="text-[#DA7756]"
+                              />
+                              <span className="text-sm font-semibold text-[#1a1a1a]">
+                                Accomplishments
+                              </span>
+                            </div>
+                            <div className="p-4">
+                              {getNonEmptyReportItems(
+                                report.report_data?.accomplishments?.items
+                              ).length ? (
+                                <ul className="space-y-2">
+                                  {getNonEmptyReportItems(
+                                    report.report_data?.accomplishments?.items
+                                  )
+                                    .map((ach: any, idx: number) => (
+                                      <li
+                                        key={idx}
+                                        className="bg-white border border-[#DA7756]/20 rounded-[6px] px-3 py-2 text-sm text-gray-700 shadow-sm flex items-start gap-2"
+                                      >
+                                        <span className="text-gray-400 font-medium">
+                                          ✓
+                                        </span>
+                                        {getReportItemText(ach)}
+                                      </li>
+                                    ))}
+                                </ul>
+                              ) : (
+                                <div className="bg-white border border-[#DA7756]/20 rounded-[6px] px-3 py-2 text-sm shadow-sm">
+                                  <p className="text-gray-400 italic">
+                                    No accomplishments.
+                                  </p>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                          <div className="border border-[#DA7756]/20 rounded-[10px] overflow-hidden bg-[#DA7756]/5">
+                            <div className="px-4 py-3 border-b border-[#DA7756]/20 flex items-center gap-2">
+                              <Calendar size={16} className="text-[#DA7756]" />
+                              <span className="text-sm font-semibold text-[#1a1a1a]">
+                                Tomorrow's Plan
+                              </span>
+                            </div>
+                            <div className="p-4">
+                              {getNonEmptyReportItems(
+                                report.report_data?.tomorrow_plan
+                              ).length ? (
+                                <ul className="space-y-2">
+                                  {getNonEmptyReportItems(
+                                    report.report_data?.tomorrow_plan
+                                  )
+                                    .map((task: any, idx: number) => (
+                                      <li
+                                        key={idx}
+                                        className="bg-white border border-[#DA7756]/20 rounded-[6px] px-3 py-2 text-sm text-gray-700 shadow-sm flex items-start gap-2"
+                                      >
+                                        <span className="text-gray-400 font-bold mt-0.5">
+                                          •
+                                        </span>
+                                        {getReportItemText(task)}
+                                      </li>
+                                    ))}
+                                </ul>
+                              ) : (
+                                <div className="bg-white border border-[#DA7756]/20 rounded-[6px] px-3 py-2 text-sm shadow-sm">
+                                  <p className="text-gray-400 italic">
+                                    No plan for tomorrow.
+                                  </p>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        {report.attachments &&
+                          report.attachments.length > 0 && (
+                            <div className="space-y-3 mt-6 pt-6 border-t border-gray-100">
+                              <div className="flex items-center gap-2">
+                                <Upload size={16} className="text-[#DA7756]" />
+                                <span className="text-sm font-bold text-[#1a1a1a]">
+                                  Linked Files ({report.attachments.length})
+                                </span>
+                              </div>
+                              <div className="space-y-2">
+                                {report.attachments.map(
+                                  (attachment: AttachmentFile, idx: number) => {
+                                    const isImage = isImageFile(
+                                      attachment.document_file_name,
+                                      attachment.document_content_type
+                                    );
+                                    return (
+                                      <div
+                                        key={attachment.id || idx}
+                                        className="flex items-center justify-between bg-[#DA7756]/5 p-4 rounded-[10px] border border-[#DA7756]/20 hover:shadow-md transition-all group cursor-pointer"
+                                      >
+                                        <div className="flex items-center gap-3 flex-1 min-w-0">
+                                          {isImage ? (
+                                            <ImageIcon
+                                              size={20}
+                                              className="text-[#DA7756] shrink-0"
+                                            />
+                                          ) : (
+                                            <FileText
+                                              size={20}
+                                              className="text-[#DA7756] shrink-0"
+                                            />
+                                          )}
+                                          <div className="flex flex-col gap-1 min-w-0 flex-1">
+                                            <a
+                                              href={attachment.document_url}
+                                              target="_blank"
+                                              rel="noopener noreferrer"
+                                              className="text-sm font-semibold text-[#DA7756] hover:text-[#c45f3a] hover:underline line-clamp-2"
+                                            >
+                                              {attachment.document_file_name}
+                                            </a>
+                                            <span className="text-[11px] text-gray-600 font-medium">
+                                              {attachment.relation} •{" "}
+                                              {(
+                                                attachment.document_file_size /
+                                                1024
+                                              ).toFixed(2)}{" "}
+                                              KB •{" "}
+                                              {new Date(
+                                                attachment.document_updated_at
+                                              ).toLocaleDateString("en-US", {
+                                                month: "numeric",
+                                                day: "numeric",
+                                                year: "numeric",
+                                              })}
+                                            </span>
+                                          </div>
+                                        </div>
+                                        <Badge className="bg-purple-100 text-purple-700 border-none px-2.5 py-0.5 text-[10px] font-bold rounded-[4px] whitespace-nowrap">
+                                          {attachment.active
+                                            ? "Active"
+                                            : "Inactive"}
+                                        </Badge>
+                                      </div>
+                                    );
+                                  }
+                                )}
+                              </div>
+                            </div>
+                          )}
+                      </div>
+                    </Card>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <Card className="p-20 text-center text-gray-400 bg-white border border-gray-100 rounded-[16px] shadow-sm flex flex-col items-center gap-2">
+                <CalendarIcon size={48} className="opacity-10 mb-2" />
+                <p className="text-lg font-bold text-gray-300 tracking-tight">
+                  No report history found for this period
+                </p>
+                <p className="text-sm font-medium text-gray-400/80">
+                  Try selecting a different month or year
+                </p>
+              </Card>
+            )}
+          </TabsContent>
+        </Tabs>
+      </div>
+
+      <Dialog
+        open={openTaskModal}
+        onClose={() => setOpenTaskModal(false)}
+        TransitionComponent={Transition}
+        maxWidth={false}
+      >
+        <DialogContent
+          className="w-1/2 fixed right-0 top-0 rounded-none bg-[#fff] text-sm overflow-y-auto"
+          style={{
+            margin: 0,
+            maxHeight: "100vh",
+            display: "flex",
+            flexDirection: "column",
+          }}
+          sx={{ padding: "0 !important" }}
+        >
+          <div className="sticky top-0 bg-white z-10">
+            <h3 className="text-[14px] font-medium text-center mt-8">
+              Add Tasks
+            </h3>
+            <X
+              className="absolute top-[26px] right-8 cursor-pointer w-4 h-4"
+              onClick={() => setOpenTaskModal(false)}
+            />
+            <hr className="border border-[#E95420] mt-4" />
+          </div>
+          <div className="flex-1 overflow-y-auto">
+            <ProjectTaskCreateModal
+              isEdit={false}
+              onCloseModal={() => {
+                setOpenTaskModal(false);
+                setPreFillDate(null);
+              }}
+              prefillData={{
+                title: "",
+                description: "",
+                responsible_person: {
+                  id: localStorage.getItem("user") ? JSON.parse(localStorage.getItem("user") || "{}").id : "",
+                },
+                tags: [],
+                start_date: preFillDate,
+                target_date: preFillDate,
+              }}
+            />
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <AddIssueModal
+        openDialog={openIssueModal}
+        handleCloseDialog={() => {
+          setOpenIssueModal(false);
+          setPreFillDate(null);
+        }}
+        prefillData={{
+          title: "",
+          description: "",
+          responsible_person: {
+            id: localStorage.getItem("user") ? JSON.parse(localStorage.getItem("user") || "{}").id : "",
+          },
+          tags: [],
+          start_date: preFillDate,
+          target_date: preFillDate,
+        }}
+      />
+
+
+      <AddToDoModal
+        isModalOpen={openTodoModal}
+        setIsModalOpen={() => {
+          setOpenTodoModal(false);
+          setPreFillDate(null);
+        }}
+        getTodos={fetchTodos}
+        prefillData={{
+          title: "",
+          description: "",
+          responsible_person: {
+            id: localStorage.getItem("user") ? JSON.parse(localStorage.getItem("user") || "{}").id : "",
+          },
+          tags: [],
+          start_date: preFillDate,
+        }}
+      />
+
+      {/* Closure Remarks Modal */}
+      <Dialog
+        open={showClosureModal}
+        onClose={() => {
+          setShowClosureModal(false);
+          setClosureRemarks("");
+          setClosureAttachments([]);
+          setClosureItem(null);
+        }}
+        maxWidth="sm"
+        fullWidth
+        PaperProps={{
+          className: "rounded-[16px]",
+          sx: {
+            boxShadow: "0 20px 60px rgba(0, 0, 0, 0.15)",
+            maxHeight: "90vh",
+          },
+        }}
+      >
+        <div className="p-6 space-y-6">
+          <div className="flex justify-between items-center">
+            <h2 className="text-lg font-bold text-[#1a1a1a]">
+              Add Closure Remarks
+            </h2>
+            <button
+              onClick={() => {
+                setShowClosureModal(false);
+                setClosureRemarks("");
+                setClosureAttachments([]);
+                setClosureItem(null);
+              }}
+              className="text-gray-400 hover:text-gray-600 transition-colors"
+            >
+              <X size={20} />
+            </button>
+          </div>
+          {closureItem && (
+            <div className="bg-blue-50 border border-blue-200 rounded-[10px] p-3">
+              <p className="text-xs text-gray-600 font-medium mb-1">Closing:</p>
+              <p className="text-sm font-bold text-[#1a1a1a]">
+                {closureItem.title}
+              </p>
+              <p className="text-xs text-gray-500 mt-1 capitalize">
+                {closureItem.type} • {closureItem.status.replace(/_/g, " ")}
+              </p>
+            </div>
+          )}
+          <div className="space-y-2">
+            <label className="text-sm font-bold text-[#1a1a1a]">
+              Closure Remarks (Optional)
+            </label>
+            <textarea
+              value={closureRemarks}
+              onChange={(e) => setClosureRemarks(e.target.value)}
+              placeholder="How was this resolved? What was done to close it?"
+              className="w-full h-[120px] p-3 border border-[#e5e7eb] rounded-[10px] text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 resize-none"
+            />
+          </div>
+          <div className="space-y-2">
+            <label className="text-sm font-bold text-[#1a1a1a]">
+              Attach Files (Optional)
+            </label>
+            <div className="flex items-center justify-between bg-gray-50 border border-[#e5e7eb] rounded-[10px] p-4">
+              <div className="space-y-0.5">
+                <p className="text-xs font-bold text-green-600">
+                  {closureAttachments.length}/5
+                </p>
+                <p className="text-xs text-gray-600 font-medium">
+                  Limits: Images 2MB, Others 5MB
+                </p>
+              </div>
+              <input
+                type="file"
+                ref={closureFileInputRef}
+                onChange={handleClosureFileChange}
+                multiple
+                className="hidden"
+              />
+              <Button
+                disabled={closureAttachments.length >= 5}
+                onClick={triggerClosureFileUpload}
+                className="bg-green-600 hover:bg-green-700 text-white font-bold px-4 h-9 rounded-[8px] flex items-center gap-2 text-xs shadow-md transition-all border-none disabled:opacity-50"
+              >
+                <Upload size={14} />
+                File Upload
+              </Button>
+            </div>
+            {closureAttachments.length > 0 && (
+              <div className="space-y-2 mt-3">
+                {closureAttachments.map((file) => (
+                  <div
+                    key={file.id}
+                    className="flex items-center justify-between bg-blue-50/80 p-3 rounded-[10px] border border-blue-100 animate-in fade-in duration-300"
+                  >
+                    <div className="flex items-center gap-3 flex-1 min-w-0">
+                      <FileText size={16} className="text-blue-500 shrink-0" />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-medium text-blue-600 truncate">
+                          {file.name}
+                        </p>
+                        <p className="text-xs text-gray-500">{file.size}</p>
+                      </div>
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-full border-none shrink-0"
+                      onClick={() =>
+                        setClosureAttachments(
+                          closureAttachments.filter((f) => f.id !== file.id)
+                        )
+                      }
+                    >
+                      <X size={14} className="text-red-500" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="flex gap-3 pt-4 border-t border-gray-100">
+            <Button
+              variant="outline"
+              className="flex-1 h-11 border-gray-300 text-gray-700 font-bold text-sm bg-white hover:bg-gray-50 rounded-[8px]"
+              onClick={() => {
+                setShowClosureModal(false);
+                setClosureRemarks("");
+                setClosureAttachments([]);
+                setClosureItem(null);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              className="flex-1 h-11 bg-green-600 hover:bg-green-700 text-white font-bold text-sm rounded-[8px] flex items-center justify-center gap-2 shadow-md border-none disabled:opacity-50"
+              onClick={handleMarkItemClosed}
+              disabled={isClosureSubmitting}
+            >
+              {isClosureSubmitting ? (
+                <>
+                  <Loader2 size={16} className="animate-spin" />
+                  Closing...
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 size={16} />
+                  Mark Closed
+                </>
+              )}
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+
+      <Menu
+        anchorEl={taskIssueMenuAnchor}
+        open={Boolean(taskIssueMenuAnchor)}
+        onClose={() => setTaskIssueMenuAnchor(null)}
+        sx={{
+          "& .MuiPaper-root": {
+            borderRadius: "12px",
+            boxShadow: "0 12px 24px rgba(0, 0, 0, 0.15)",
+            minWidth: "220px",
+            overflow: "visible",
+            "&::before": {
+              content: '""',
+              display: "block",
+              position: "absolute",
+              top: -8,
+              right: 20,
+              width: 12,
+              height: 12,
+              backgroundColor: "#ffffff",
+              transform: "translateY(-50%) rotate(45deg)",
+              zIndex: 0,
+              boxShadow: "-4px -4px 8px rgba(0, 0, 0, 0.08)",
+            },
+          },
+        }}
+        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+        transformOrigin={{ vertical: "top", horizontal: "right" }}
+      >
+        <MenuItem
+          onClick={() => {
+            setOpenTaskModal(true);
+            setTaskIssueMenuAnchor(null);
+          }}
+          sx={{
+            py: 1.5,
+            px: 2,
+            margin: "8px 8px 4px 8px",
+            borderRadius: "10px",
+            "&:hover": {
+              backgroundColor: "#f0f4ff",
+              transform: "translateX(4px)",
+            },
+          }}
+        >
+          <div className="flex items-center gap-3 w-full">
+            <div className="p-2 bg-blue-50 rounded-lg">
+              <CheckSquare size={18} className="text-blue-600" />
+            </div>
+            <div className="flex flex-col gap-0.5">
+              <span className="font-bold text-gray-900 text-sm">Add Task</span>
+              <span className="text-xs text-gray-500 font-medium">
+                Create a new task
+              </span>
+            </div>
+          </div>
+        </MenuItem>
+        <MenuItem
+          onClick={() => {
+            setOpenIssueModal(true);
+            setTaskIssueMenuAnchor(null);
+          }}
+          sx={{
+            py: 1.5,
+            px: 2,
+            margin: "4px 8px 4px 8px",
+            borderRadius: "10px",
+            "&:hover": {
+              backgroundColor: "#fef2f2",
+              transform: "translateX(4px)",
+            },
+          }}
+        >
+          <div className="flex items-center gap-3 w-full">
+            <div className="p-2 bg-red-50 rounded-lg">
+              <AlertCircle size={18} className="text-red-600" />
+            </div>
+            <div className="flex flex-col gap-0.5">
+              <span className="font-bold text-gray-900 text-sm">Add Issue</span>
+              <span className="text-xs text-gray-500 font-medium">
+                Report a problem
+              </span>
+            </div>
+          </div>
+        </MenuItem>
+        <MenuItem
+          onClick={() => {
+            setOpenTodoModal(true);
+            setTaskIssueMenuAnchor(null);
+          }}
+          sx={{
+            py: 1.5,
+            px: 2,
+            margin: "4px 8px 8px 8px",
+            borderRadius: "10px",
+            "&:hover": {
+              backgroundColor: "#fef9f0",
+              transform: "translateX(4px)",
+            },
+          }}
+        >
+          <div className="flex items-center gap-3 w-full">
+            <div className="p-2 bg-amber-50 rounded-lg">
+              <ListTodo size={18} className="text-amber-600" />
+            </div>
+            <div className="flex flex-col gap-0.5">
+              <span className="font-bold text-gray-900 text-sm">Add Todo</span>
+              <span className="text-xs text-gray-500 font-medium">
+                Create a quick todo
+              </span>
+            </div>
+          </div>
+        </MenuItem>
+      </Menu>
+
+      <Menu
+        anchorEl={planningMenuAnchor}
+        open={Boolean(planningMenuAnchor)}
+        onClose={() => setPlanningMenuAnchor(null)}
+        sx={{
+          "& .MuiPaper-root": {
+            borderRadius: "12px",
+            boxShadow: "0 12px 24px rgba(0, 0, 0, 0.15)",
+            minWidth: "220px",
+            overflow: "visible",
+            "&::before": {
+              content: '""',
+              display: "block",
+              position: "absolute",
+              top: -8,
+              right: 20,
+              width: 12,
+              height: 12,
+              backgroundColor: "#ffffff",
+              transform: "translateY(-50%) rotate(45deg)",
+              zIndex: 0,
+              boxShadow: "-4px -4px 8px rgba(0, 0, 0, 0.08)",
+            },
+          },
+        }}
+        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+        transformOrigin={{ vertical: "top", horizontal: "right" }}
+      >
+        <MenuItem
+          onClick={() => {
+            addPlanningItem()
+            setPlanningMenuAnchor(null);
+          }}
+          sx={{
+            py: 1.5,
+            px: 2,
+            margin: "8px 8px 4px 8px",
+            borderRadius: "10px",
+            "&:hover": {
+              backgroundColor: "#f0f4ff",
+              transform: "translateX(4px)",
+            },
+          }}
+        >
+          <div className="flex items-center gap-3 w-full">
+            <div className="p-2 bg-blue-50 rounded-lg">
+              <Plus size={18} className="text-blue-600" />
+            </div>
+            <div className="flex flex-col gap-0.5">
+              <span className="font-bold text-gray-900 text-sm">Add Note</span>
+              <span className="text-xs text-gray-500 font-medium">
+                For {nextDayLabel || "tomorrow"}
+              </span>
+            </div>
+          </div>
+        </MenuItem>
+        <MenuItem
+          onClick={() => {
+            setPreFillDate(getNextDayDate());
+            setOpenTaskModal(true);
+            setPlanningMenuAnchor(null);
+          }}
+          sx={{
+            py: 1.5,
+            px: 2,
+            margin: "8px 8px 4px 8px",
+            borderRadius: "10px",
+            "&:hover": {
+              backgroundColor: "#f0f4ff",
+              transform: "translateX(4px)",
+            },
+          }}
+        >
+          <div className="flex items-center gap-3 w-full">
+            <div className="p-2 bg-blue-50 rounded-lg">
+              <CheckSquare size={18} className="text-blue-600" />
+            </div>
+            <div className="flex flex-col gap-0.5">
+              <span className="font-bold text-gray-900 text-sm">Add Task</span>
+              <span className="text-xs text-gray-500 font-medium">
+                For {nextDayLabel || "tomorrow"}
+              </span>
+            </div>
+          </div>
+        </MenuItem>
+        <MenuItem
+          onClick={() => {
+            setPreFillDate(getNextDayDate());
+            setOpenIssueModal(true);
+            setPlanningMenuAnchor(null);
+          }}
+          sx={{
+            py: 1.5,
+            px: 2,
+            margin: "4px 8px 4px 8px",
+            borderRadius: "10px",
+            "&:hover": {
+              backgroundColor: "#fef2f2",
+              transform: "translateX(4px)",
+            },
+          }}
+        >
+          <div className="flex items-center gap-3 w-full">
+            <div className="p-2 bg-red-50 rounded-lg">
+              <AlertCircle size={18} className="text-red-600" />
+            </div>
+            <div className="flex flex-col gap-0.5">
+              <span className="font-bold text-gray-900 text-sm">Add Issue</span>
+              <span className="text-xs text-gray-500 font-medium">
+                For {nextDayLabel || "tomorrow"}
+              </span>
+            </div>
+          </div>
+        </MenuItem>
+        <MenuItem
+          onClick={() => {
+            setPreFillDate(getNextDayDate());
+            setOpenTodoModal(true);
+            setPlanningMenuAnchor(null);
+          }}
+          sx={{
+            py: 1.5,
+            px: 2,
+            margin: "4px 8px 8px 8px",
+            borderRadius: "10px",
+            "&:hover": {
+              backgroundColor: "#fef9f0",
+              transform: "translateX(4px)",
+            },
+          }}
+        >
+          <div className="flex items-center gap-3 w-full">
+            <div className="p-2 bg-amber-50 rounded-lg">
+              <ListTodo size={18} className="text-amber-600" />
+            </div>
+            <div className="flex flex-col gap-0.5">
+              <span className="font-bold text-gray-900 text-sm">Add Todo</span>
+              <span className="text-xs text-gray-500 font-medium">
+                For {nextDayLabel || "tomorrow"}
+              </span>
+            </div>
+          </div>
+        </MenuItem>
+      </Menu>
+
+      {/* Overdue Reason Modal */}
+      <Dialog
+        open={isOverdueModalOpen}
+        onClose={() => {
+          setIsOverdueModalOpen(false);
+          setOverdueItemId(null);
+          setOverdueReason("");
+        }}
+        maxWidth="sm"
+        fullWidth
+        PaperProps={{
+          className: "rounded-[16px]",
+          sx: {
+            boxShadow: "0 20px 60px rgba(0, 0, 0, 0.15)",
+          },
+        }}
+      >
+        <DialogContent className="pt-6">
+          <div className="space-y-4">
+            <div>
+              <h2 className="text-lg font-bold text-gray-900">Item is Overdue</h2>
+              <p className="text-sm text-gray-600 mt-1">
+                This item is past its target date. Please provide a reason for the delay.
+              </p>
+            </div>
+
+            <textarea
+              value={overdueReason}
+              onChange={(e) => setOverdueReason(e.target.value)}
+              placeholder="Enter reason for overdue..."
+              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#DA7756]/50 resize-none"
+              rows={4}
+              disabled={isOverdueLoading}
+            />
+
+            <div className="flex gap-2 justify-end pt-2">
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setIsOverdueModalOpen(false);
+                  setOverdueItemId(null);
+                  setOverdueReason("");
+                }}
+                disabled={isOverdueLoading}
+              >
+                Cancel
+              </Button>
+              <Button
+                className="bg-[#DA7756] hover:bg-[#c45f3a] text-white"
+                onClick={() => handleOverdueReasonSubmit(overdueReason)}
+                disabled={!overdueReason.trim() || isOverdueLoading}
+              >
+                {isOverdueLoading ? "Submitting..." : "Complete & Submit"}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Todo Details Modal */}
+      <TodoDetailsModal
+        isModalOpen={isDetailsModalOpen}
+        setIsModalOpen={setIsDetailsModalOpen}
+        todo={selectedTodo}
+        onEditClick={() => {
+          setIsDetailsModalOpen(false);
+          // Can add edit functionality here if needed
+        }}
+      />
+
+      {/* Edit Task Modal */}
+      <Dialog
+        open={isEditTaskModalOpen}
+        onClose={() => {
+          setIsEditTaskModalOpen(false);
+          setEditTaskData(null);
+        }}
+        TransitionComponent={Transition}
+        maxWidth={false}
+      >
+        <DialogContent
+          className="w-1/2 fixed right-0 top-0 rounded-none bg-[#fff] text-sm overflow-y-auto"
+          style={{
+            margin: 0,
+            maxHeight: "100vh",
+            display: "flex",
+            flexDirection: "column",
+          }}
+          sx={{
+            padding: "0 !important",
+            "& .MuiDialogContent-root": {
+              padding: "0 !important",
+              overflow: "auto",
+            },
+          }}
+        >
+          <div className="sticky top-0 bg-white z-10">
+            <h3 className="text-[14px] font-medium text-center mt-8">
+              Edit Task
+            </h3>
+            <X
+              className="absolute top-[26px] right-8 cursor-pointer w-4 h-4"
+              onClick={() => {
+                setIsEditTaskModalOpen(false);
+                setEditTaskData(null);
+              }}
+            />
+            <hr className="border border-[#E95420] mt-4" />
+          </div>
+
+          <div className="flex-1 overflow-y-auto">
+            <ProjectTaskEditModal
+              taskId={editTaskData?.id}
+              onCloseModal={() => {
+                setIsEditTaskModalOpen(false);
+                setEditTaskData(null);
+                fetchTasks();
+              }}
+            />
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Edit Issue Modal */}
+      <EditIssueModal
+        openDialog={isEditIssueModalOpen}
+        handleCloseDialog={() => {
+          setIsEditIssueModalOpen(false);
+          setEditIssueData(null);
+        }}
+        issueData={editIssueData}
+        onIssueUpdated={() => {
+          fetchIssues();
+        }}
+      />
+
+      {/* Edit Todo Modal */}
+      <AddToDoModal
+        isModalOpen={isEditTodoModalOpen}
+        setIsModalOpen={() => {
+          setIsEditTodoModalOpen(false);
+          setEditTodoData(null);
+          fetchTodos();
+        }}
+        getTodos={fetchTodos}
+        editingTodo={editTodoData}
+        isEditMode={!!editTodoData}
+        prefillData={editTodoData || {}}
+      />
+
+      {/* Reopen Reason Modal */}
+      {pendingReopenItem && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-lg shadow-xl p-6 w-[32rem] border border-gray-200">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-1 h-8 bg-[#C72030] rounded-sm"></div>
+              <h2 className="text-lg font-bold text-gray-900 capitalize">Reopen {pendingReopenItem.type}</h2>
+            </div>
+            <p className="text-sm text-gray-600 mb-6 leading-relaxed">
+              Please provide a reason for reopening this {pendingReopenItem.type}. This will help track the reopen history.
+            </p>
+            <div className="mb-6">
+              <label className="block text-xs font-semibold text-gray-700 mb-2 uppercase tracking-wide">Reason</label>
+              <textarea
+                value={reopenReason}
+                onChange={(e) => setReopenReason(e.target.value)}
+                placeholder={`Enter reason for reopening this ${pendingReopenItem.type}...`}
+                className="w-full px-4 py-3 border border-gray-300 rounded-md focus:outline-none focus:border-[#C72030] focus:ring-2 focus:ring-[#C72030] focus:ring-opacity-20 resize-none text-sm bg-white"
+                rows={4}
+                disabled={isReopenLoading}
+              />
+            </div>
+            <div className="flex gap-3 justify-end">
+              <button
+                onClick={() => { setPendingReopenItem(null); setReopenReason(""); }}
+                disabled={isReopenLoading}
+                className="px-5 py-2.5 border border-gray-300 rounded-md text-gray-700 font-medium hover:bg-gray-50 disabled:opacity-50 transition-colors text-sm"
+              >
+                Cancel
+              </button>
+              <button
+                disabled={!reopenReason.trim() || isReopenLoading}
+                onClick={async () => {
+                  setIsReopenLoading(true);
+                  await handleRevertToOpen(pendingReopenItem, reopenReason);
+                  setIsReopenLoading(false);
+                  setPendingReopenItem(null);
+                  setReopenReason("");
+                }}
+                className="px-5 py-2.5 bg-[#C72030] text-white font-medium rounded-md hover:bg-[#b01c26] disabled:opacity-50 transition-colors text-sm"
+              >
+                {isReopenLoading ? "Processing..." : "Reopen"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Start Task Confirmation */}
+      {pendingPlayTaskId !== null && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[9999]">
+          <div className="bg-white rounded-2xl shadow-2xl p-6 w-full max-w-sm mx-4">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="h-10 w-10 rounded-full bg-green-100 flex items-center justify-center shrink-0">
+                <Play size={18} className="text-green-600" />
+              </div>
+              <div>
+                <p className="text-sm font-semibold text-gray-900">Are you sure?</p>
+                <p className="text-xs text-gray-500 mt-0.5">This will start the task.</p>
+              </div>
+            </div>
+            <div className="flex gap-2 justify-end">
+              <button
+                onClick={() => setPendingPlayTaskId(null)}
+                className="px-4 py-1.5 text-sm font-medium text-gray-600 bg-gray-100 hover:bg-gray-200 rounded-lg transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => { const id = pendingPlayTaskId; setPendingPlayTaskId(null); handlePlayTask(id); }}
+                className="px-4 py-1.5 text-sm font-medium text-white bg-green-600 hover:bg-green-700 rounded-lg transition-colors"
+              >
+                Start
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Pause Task Confirmation */}
+      {pendingPauseTaskId !== null && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[9999]">
+          <div className="bg-white rounded-2xl shadow-2xl p-6 w-full max-w-sm mx-4">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="h-10 w-10 rounded-full bg-orange-100 flex items-center justify-center shrink-0">
+                <Pause size={18} className="text-orange-500" />
+              </div>
+              <div>
+                <p className="text-sm font-semibold text-gray-900">Are you sure?</p>
+                <p className="text-xs text-gray-500 mt-0.5">This will pause the task.</p>
+              </div>
+            </div>
+            <div className="flex gap-2 justify-end">
+              <button
+                onClick={() => setPendingPauseTaskId(null)}
+                className="px-4 py-1.5 text-sm font-medium text-gray-600 bg-gray-100 hover:bg-gray-200 rounded-lg transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => { const id = pendingPauseTaskId; setPendingPauseTaskId(null); setPauseTaskId(id); setIsPauseModalOpen(true); }}
+                className="px-4 py-1.5 text-sm font-medium text-white bg-orange-500 hover:bg-orange-600 rounded-lg transition-colors"
+              >
+                Pause
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Pause Reason Modal */}
+      <PauseReasonModal
+        isOpen={isPauseModalOpen}
+        onClose={() => {
+          setIsPauseModalOpen(false);
+          setPauseTaskId(null);
+        }}
+        onSubmit={handlePauseTaskSubmit}
+        isLoading={isPauseLoading}
+        taskId={pauseTaskId}
+      />
+
+      {/* Confirm Action Modal */}
+      {pendingConfirmAction && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[9999]">
+          <div className="bg-white rounded-2xl shadow-2xl p-6 w-full max-w-sm mx-4">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="h-10 w-10 rounded-full bg-amber-100 flex items-center justify-center shrink-0">
+                <AlertCircle size={20} className="text-amber-600" />
+              </div>
+              <div>
+                <p className="text-sm font-semibold text-gray-900">Are you sure?</p>
+                <p className="text-xs text-gray-500 mt-0.5 capitalize">
+                  This will {pendingConfirmAction.label}.
+                </p>
+              </div>
+            </div>
+            <div className="flex gap-2 justify-end">
+              <button
+                onClick={() => setPendingConfirmAction(null)}
+                className="px-4 py-1.5 text-sm font-medium text-gray-600 bg-gray-100 hover:bg-gray-200 rounded-lg transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => {
+                  pendingConfirmAction.fn();
+                  setPendingConfirmAction(null);
+                }}
+                className="px-4 py-1.5 text-sm font-medium text-white bg-[#1a1a1a] hover:bg-[#333] rounded-lg transition-colors"
+              >
+                Confirm
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+const PauseReasonModal = ({ isOpen, onClose, onSubmit, isLoading, taskId }) => {
+  const [reason, setReason] = useState("");
+
+  useEffect(() => {
+    if (!isOpen) setReason("");
+  }, [isOpen]);
+
+  const handleSubmit = () => {
+    if (!reason.trim()) {
+      toast.error("Please enter a reason for pausing the task");
+      return;
+    }
+    onSubmit(reason, taskId);
+  };
+
+  if (!isOpen) return null;
+
+  return (
+    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+      <div className="bg-white rounded-lg shadow-xl p-6 w-[32rem] border border-gray-200">
+        <div className="flex items-center gap-3 mb-4">
+          <div className="w-1 h-8 bg-[#C72030] rounded-sm"></div>
+          <h2 className="text-lg font-bold text-gray-900">Pause Task</h2>
+        </div>
+        <p className="text-sm text-gray-600 mb-6 leading-relaxed">
+          Please provide a reason for pausing this task. This will help track the pause history.
+        </p>
+        <div className="mb-6">
+          <label className="block text-xs font-semibold text-gray-700 mb-2 uppercase tracking-wide">Reason</label>
+          <textarea
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="Enter reason for pausing this task..."
+            className="w-full px-4 py-3 border border-gray-300 rounded-md focus:outline-none focus:border-[#C72030] focus:ring-2 focus:ring-[#C72030] focus:ring-opacity-20 resize-none text-sm bg-white"
+            rows={4}
+            disabled={isLoading}
+          />
+        </div>
+        <div className="flex gap-3 justify-end">
+          <button
+            onClick={onClose}
+            disabled={isLoading}
+            className="px-5 py-2.5 border border-gray-300 rounded-md text-gray-700 font-medium hover:bg-gray-50 disabled:opacity-50 transition-colors text-sm"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={handleSubmit}
+            disabled={isLoading}
+            className="px-5 py-2.5 bg-[#C72030] text-white font-medium rounded-md hover:bg-[#b01c26] disabled:opacity-50 transition-colors text-sm"
+          >
+            {isLoading ? "Processing..." : "Pause Task"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default BusinessCompassDailyReport;
