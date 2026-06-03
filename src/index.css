@@ -1,0 +1,2038 @@
+@import url("https://fonts.googleapis.com/css2?family=Work+Sans:wght@400;500;600;700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap");
+@import "./styles/enhanced-select.css";
+@import "./styles/datepicker.css";
+@import "./styles/grid-layout.css";
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Mobile-friendly scrollbar styling */
+.scrollbar-thin {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 0, 0, 0.2) transparent;
+}
+
+/* Hide scrollbar while maintaining scroll functionality */
+.scrollbar-hide {
+  -ms-overflow-style: none;
+  /* Custom Dashboard Animations */
+  @keyframes slideInRight {
+    from {
+      transform: translateX(30px);
+      opacity: 0;
+    }
+    to {
+      transform: translateX(0);
+      opacity: 1;
+    }
+  }
+  @keyframes slideInLeft {
+    from {
+      transform: translateX(-30px);
+      opacity: 0;
+    }
+    to {
+      transform: translateX(0);
+      opacity: 1;
+    }
+  }
+  @keyframes fadeInScale {
+    from {
+      transform: scale(0.98);
+      opacity: 0;
+    }
+    to {
+      transform: scale(1);
+      opacity: 1;
+    }
+  }
+
+  .animate-slide-in-right {
+    animation: slideInRight 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+  .animate-slide-in-left {
+    animation: slideInLeft 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+  .animate-fade-in-scale {
+    animation: fadeInScale 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+
+  /* Glass Card Content Stacking Fix */
+  .glass-content-stack {
+    display: grid;
+    grid-template-areas: "content";
+  }
+  .glass-content-stack > * {
+    grid-area: content;
+  }
+  scrollbar-width: none;
+  /* Firefox */
+}
+
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;
+  /* Chrome, Safari and Opera */
+}
+
+.fc .fc-list-sticky .fc-list-day > * {
+  position: sticky;
+  top: 0px;
+  z-index: 1;
+}
+
+.scrollbar-thin::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+.fc .fc-more-popover .fc-popover-body {
+  min-width: 220px;
+  padding: 10px;
+  height: 400px;
+  overflow-y: auto;
+}
+
+.tracking-tight,
+.text-lg {
+  color: #000000 !important;
+  font-weight: 600;
+  leading-trim: NONE;
+}
+
+.bg-card button svg {
+  color: #000000 !important;
+}
+
+.bg-card,
+.cursor-grab svg {
+  color: #000000 !important;
+}
+
+/* 
+
+
+
+
+ */
+
+.scrollbar-thin::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.scrollbar-thin::-webkit-scrollbar-thumb {
+  background-color: rgba(0, 0, 0, 0.2);
+  border-radius: 2px;
+}
+
+.scrollbar-thin::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(0, 0, 0, 0.3);
+}
+
+/* Hide scrollbar for mobile devices but keep functionality */
+@media (max-width: 640px) {
+  .scrollbar-hide {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .scrollbar-hide::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* ===========================================
+   GLOBAL MUI SELECT OVERRIDE INJECTION
+   Ensures all MUI components are enhanced globally
+   EXCLUDES textarea and multiline fields
+   =========================================== */
+
+/* Force apply to any MUI component that might not be caught - EXCLUDE TEXTAREA */
+[class*="MuiFormControl"]
+  [class*="MuiOutlinedInput-root"]:not(.MuiInputBase-multiline):not(
+    [class*="multiline"]
+  ) {
+  height: 36px !important;
+  background-color: transparent !important;
+}
+
+body {
+  /* font-family: "Work Sans" !important; */
+}
+
+@media (min-width: 640px) {
+  [class*="MuiFormControl"]
+    [class*="MuiOutlinedInput-root"]:not(.MuiInputBase-multiline):not(
+      [class*="multiline"]
+    ) {
+    height: 40px !important;
+  }
+}
+
+@media (min-width: 768px) {
+  [class*="MuiFormControl"]
+    [class*="MuiOutlinedInput-root"]:not(.MuiInputBase-multiline):not(
+      [class*="multiline"]
+    ) {
+    height: 45px !important;
+  }
+}
+
+/* EXCLUDE textarea from padding and height constraints */
+[class*="MuiFormControl"] [class*="MuiSelect-select"]:not(textarea),
+[class*="MuiFormControl"]
+  [class*="MuiInputBase-input"]:not(textarea):not(
+    .MuiInputBase-inputMultiline
+  ) {
+  padding: 8px 12px !important;
+  display: block !important;
+  align-items: center !important;
+}
+
+@media (min-width: 640px) {
+  [class*="MuiFormControl"] [class*="MuiSelect-select"]:not(textarea),
+  [class*="MuiFormControl"]
+    [class*="MuiInputBase-input"]:not(textarea):not(
+      .MuiInputBase-inputMultiline
+    ) {
+    padding: 10px 14px !important;
+  }
+}
+
+@media (min-width: 768px) {
+  [class*="MuiFormControl"] [class*="MuiSelect-select"]:not(textarea),
+  [class*="MuiFormControl"]
+    [class*="MuiInputBase-input"]:not(textarea):not(
+      .MuiInputBase-inputMultiline
+    ) {
+    padding: 12px 14px !important;
+  }
+}
+
+/* ===========================================
+   GLOBAL TEXTAREA AND MULTILINE STYLING
+   Short height and visible labels
+   =========================================== */
+
+/* Make all textarea/multiline fields shorter but functional */
+[class*="MuiFormControl"]
+  [class*="MuiOutlinedInput-root"].MuiInputBase-multiline,
+[class*="MuiFormControl"] [class*="MuiOutlinedInput-root"][class*="multiline"],
+[class*="MuiFormControl"] textarea {
+  height: 80px !important;
+  min-height: 80px !important;
+  max-height: 120px !important;
+  z-index: 1 !important;
+  position: relative !important;
+}
+
+/* Textarea input styling - FIX CURSOR AND INPUT BEHAVIOR */
+[class*="MuiFormControl"] textarea,
+[class*="MuiFormControl"] .MuiInputBase-inputMultiline {
+  padding: 12px 14px !important;
+  resize: vertical !important;
+  overflow-y: auto !important;
+  font-family: inherit !important;
+  line-height: 1.4 !important;
+  border: none !important;
+  outline: none !important;
+  width: 100% !important;
+  height: 100% !important;
+  box-sizing: border-box !important;
+  cursor: text !important;
+  pointer-events: auto !important;
+  user-select: text !important;
+  -webkit-user-select: text !important;
+  -moz-user-select: text !important;
+  -ms-user-select: text !important;
+  caret-color: #333 !important;
+  color: #333 !important;
+  background: transparent !important;
+}
+
+/* FORCE labels to be visible for ALL multiline fields */
+[class*="MuiFormControl"]:has(.MuiInputBase-multiline) [class*="MuiInputLabel"],
+[class*="MuiFormControl"]:has(textarea) [class*="MuiInputLabel"],
+.MuiFormControl-root:has(.MuiInputBase-multiline) .MuiInputLabel-root,
+.MuiFormControl-root:has(textarea) .MuiInputLabel-root {
+  display: block !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  transform: translate(14px, -9px) scale(0.75) !important;
+  background: white !important;
+  padding: 0 8px !important;
+  color: #666 !important;
+  font-weight: 500 !important;
+  z-index: 2 !important;
+  position: absolute !important;
+  top: 0 !important;
+  left: 0 !important;
+}
+
+/* Focused state for textarea labels */
+[class*="MuiFormControl"]:has(.MuiInputBase-multiline)
+  [class*="MuiInputLabel"].Mui-focused,
+[class*="MuiFormControl"]:has(textarea) [class*="MuiInputLabel"].Mui-focused {
+  color: #1976d2 !important;
+}
+
+/* Force dropdown menu height and scroll for ANY MUI menu */
+[class*="MuiPaper-root"][class*="MuiMenu-paper"],
+[class*="MuiPaper-root"][class*="MuiPopover-paper"] {
+  max-height: 200px !important;
+  overflow-y: auto !important;
+  z-index: 9999 !important;
+}
+
+/* Force menu item styling */
+[class*="MuiMenuItem-root"] {
+  font-size: 14px !important;
+  padding: 8px 12px !important;
+  min-height: auto !important;
+}
+
+@media (min-width: 768px) {
+  [class*="MuiMenuItem-root"] {
+    font-size: 16px !important;
+    padding: 10px 16px !important;
+  }
+}
+
+[class*="MuiMenuItem-root"]:hover {
+  background-color: #f5f5f5 !important;
+}
+
+[class*="MuiMenuItem-root"][aria-selected="true"],
+[class*="MuiMenuItem-root"][class*="Mui-selected"] {
+  background-color: #e3f2fd !important;
+}
+
+[class*="MuiMenuItem-root"][aria-selected="true"]:hover,
+[class*="MuiMenuItem-root"][class*="Mui-selected"]:hover {
+  background-color: #bbdefb !important;
+}
+
+@layer base {
+  :root {
+    /* =============================================
+       SHADCN/RADIX COMPATIBILITY LAYER
+       Maps to Lockated theme.css variables
+       ============================================= */
+    --background: 45 31% 95%;
+    --foreground: 0 0% 17%;
+    --card: 0 0% 100%;
+    --card-foreground: 0 0% 17%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 0 0% 17%;
+    --primary: 17 64% 60%;
+    /* #DA7756 */
+    --primary-foreground: 0 0% 100%;
+    --secondary: 85 20% 46%;
+    /* #798C5E */
+    --secondary-foreground: 0 0% 100%;
+    --muted: 43 17% 83%;
+    /* #D3D1C7 */
+    --muted-foreground: 0 0% 53%;
+    --accent: 17 64% 60% / 0.08;
+    --accent-foreground: 0 0% 17%;
+    --destructive: 0 58% 72%;
+    /* #E7848E */
+    --destructive-foreground: 0 0% 100%;
+    --border: 40 20% 73%;
+    /* #C4B89D */
+    --input: 180 7% 86%;
+    /* #D5DBDB */
+    --ring: 17 64% 60%;
+    /* #DA7756 */
+
+    /* Chart colors - Brand aligned */
+    --chart-1: 17 64% 60%;
+    /* Primary - DA7756 */
+    --chart-2: 85 20% 46%;
+    /* Secondary Green - 798C5E */
+    --chart-3: 248 80% 88%;
+    /* Purple - CECBF6 */
+    --chart-4: 160 36% 70%;
+    /* Teal - 9EC8BA */
+    --chart-5: 38 77% 73%;
+    /* Warning - EDC488 */
+
+    /* Sidebar - Brand aligned */
+    --sidebar-background: 40 20% 73%;
+    /* #C4B89D */
+    --sidebar-foreground: 0 0% 17%;
+    --sidebar-primary: 17 64% 60%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 17 64% 60% / 0.08;
+    --sidebar-accent-foreground: 0 0% 17%;
+    --sidebar-border: 40 20% 73%;
+    --sidebar-ring: 17 64% 60%;
+
+    /* Analytics theme colors - Brand aligned */
+    --analytics-primary: 17 64% 60%;
+    --analytics-secondary: 85 20% 46%;
+    --analytics-accent: 40 20% 73%;
+    --analytics-background: 45 31% 95%;
+    --analytics-border: 40 20% 73%;
+    --analytics-text: 0 0% 17%;
+    --analytics-muted: 43 17% 83%;
+
+    /* Chart colors - Brand palette */
+    --chart-tan: 40 20% 73%;
+    --chart-beige: 45 31% 95%;
+    --chart-brown: 17 64% 60%;
+    --chart-cream: 45 31% 95%;
+    --chart-mocha: 85 20% 46%;
+
+    --radius: 0.5rem;
+    --folder-color: 40 20% 73%;
+  }
+
+  .dark {
+    --background: 0 0% 10%;
+    --foreground: 45 31% 95%;
+    --card: 0 0% 17%;
+    --card-foreground: 45 31% 95%;
+    --popover: 0 0% 17%;
+    --popover-foreground: 45 31% 95%;
+    --primary: 17 64% 60%;
+    --primary-foreground: 0 0% 17%;
+    --secondary: 85 20% 46%;
+    --secondary-foreground: 45 31% 95%;
+    --muted: 0 0% 25%;
+    --muted-foreground: 0 0% 63%;
+    --accent: 0 0% 25%;
+    --accent-foreground: 45 31% 95%;
+    --destructive: 0 58% 45%;
+    --destructive-foreground: 45 31% 95%;
+    --border: 0 0% 25%;
+    --input: 0 0% 25%;
+    --ring: 17 64% 60%;
+    --chart-1: 17 64% 60%;
+    --chart-2: 85 20% 46%;
+    --chart-3: 248 80% 88%;
+    --chart-4: 160 36% 70%;
+    --chart-5: 38 77% 73%;
+
+    /* Analytics dark mode */
+    --analytics-background: 0 0% 10%;
+    --analytics-border: 0 0% 25%;
+    --analytics-text: 45 31% 95%;
+    --analytics-accent: 17 64% 60%;
+    --analytics-chart-1: 17 64% 60%;
+    --analytics-chart-2: 85 20% 46%;
+    --analytics-chart-3: 248 80% 88%;
+    --analytics-chart-4: 160 36% 70%;
+    --analytics-success: 85 20% 46%;
+    --analytics-warning: 38 77% 73%;
+    --analytics-error: 0 58% 72%;
+    --analytics-muted: 0 0% 40%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none !important;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none !important;
+  /* IE/Edge */
+  scrollbar-width: none !important;
+  /* Firefox */
+}
+
+/* Comprehensive Date Picker - Exact Design Implementation */
+.date-picker-container {
+  /* Container dimensions - exact measurements */
+  width: 328px;
+  height: 386px;
+  background: #ffffff;
+
+  /* Sharp corners - no border radius */
+  border-radius: 0px;
+
+  /* Drop shadow specifications */
+  box-shadow: 0px 2px 18px rgba(69, 69, 69, 0.1);
+
+  /* Layout structure */
+  display: flex;
+  flex-direction: column;
+
+  /* Typography base */
+  font-family:
+    system-ui,
+    -apple-system,
+    sans-serif;
+  color: #1a1a1a;
+
+  /* Positioning */
+  position: relative;
+  z-index: 50;
+}
+
+/* Header Section */
+.date-picker-header {
+  /* Top padding as specified */
+  padding: 24px 16px 16px 24px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.month-year-section {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.month-year-text {
+  font-size: 16px;
+  font-weight: 500;
+  color: #1a1a1a;
+  letter-spacing: 0;
+  line-height: auto;
+}
+
+.dropdown-arrow {
+  width: 12px;
+  height: 12px;
+  color: #666666;
+}
+
+.navigation-arrows {
+  display: flex;
+  gap: 8px;
+}
+
+.nav-arrow-btn {
+  background: transparent;
+  border: none;
+  padding: 4px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.nav-arrow-btn:hover {
+  background-color: #f8f8f8;
+}
+
+.nav-arrow {
+  width: 16px;
+  height: 16px;
+  color: #666666;
+}
+
+/* Week Days Row */
+.week-days-row {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  padding: 0 24px;
+  margin-bottom: 8px;
+}
+
+.week-day-cell {
+  text-align: center;
+  font-size: 14px;
+  font-weight: 400;
+  color: #999999;
+  padding: 8px 0;
+}
+
+/* Calendar Grid */
+.calendar-dates-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  padding: 0 24px;
+  flex: 1;
+}
+
+.empty-date-cell {
+  width: 40px;
+  height: 40px;
+}
+
+.date-number-cell {
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  font-weight: 400;
+  color: #333333;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  border-radius: 50%;
+  margin: 0 auto;
+}
+
+/* Date Cell States */
+.date-number-cell.hovered-date {
+  background-color: #f8f8f8;
+}
+
+.date-number-cell.selected-date {
+  background-color: #dc2626;
+  color: white;
+}
+
+.date-number-cell.today-date {
+  border: 1px solid #374151;
+  color: #374151;
+  font-weight: 500;
+}
+
+.date-number-cell.disabled-date {
+  color: #cccccc;
+  cursor: not-allowed;
+}
+
+.date-number-cell.disabled-date:hover {
+  background-color: transparent;
+}
+
+/* Footer Section */
+.date-picker-footer {
+  padding: 16px 24px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 32px;
+  align-items: center;
+}
+
+.action-button {
+  background: transparent;
+  border: none;
+  font-size: 16px;
+  font-weight: 500;
+  color: #374151;
+  cursor: pointer;
+  padding: 8px 12px;
+  transition: background-color 0.2s ease;
+  letter-spacing: 0;
+}
+
+.action-button:hover {
+  background-color: rgba(55, 65, 81, 0.1);
+  border-radius: 4px;
+}
+
+.cancel-btn {
+  /* Specific styling for cancel if needed */
+}
+
+.ok-btn {
+  /* Specific styling for OK if needed */
+}
+
+/* Responsive Design - Tablet */
+@media (min-width: 768px) and (max-width: 1023px) {
+  .date-picker-container {
+    width: 280px;
+    height: 330px;
+  }
+
+  .date-picker-header {
+    padding: 20px 14px 12px 18px;
+  }
+
+  .month-year-text {
+    font-size: 14px;
+  }
+
+  .week-days-row {
+    padding: 0 18px;
+  }
+
+  .week-day-cell {
+    font-size: 12px;
+  }
+
+  .calendar-dates-grid {
+    padding: 0 18px;
+  }
+
+  .empty-date-cell,
+  .date-number-cell {
+    width: 35px;
+    height: 35px;
+  }
+
+  .date-number-cell {
+    font-size: 14px;
+  }
+
+  .date-picker-footer {
+    padding: 12px 18px;
+  }
+
+  .action-button {
+    font-size: 14px;
+  }
+}
+
+/* Responsive Design - Mobile */
+@media (max-width: 767px) {
+  .date-picker-container {
+    width: 180px;
+    height: 220px;
+  }
+
+  .date-picker-header {
+    padding: 12px 8px 8px 12px;
+  }
+
+  .month-year-text {
+    font-size: 12px;
+  }
+
+  .dropdown-arrow,
+  .nav-arrow {
+    width: 10px;
+    height: 10px;
+  }
+
+  .week-days-row {
+    padding: 0 12px;
+  }
+
+  .week-day-cell {
+    font-size: 10px;
+    padding: 4px 0;
+  }
+
+  .calendar-dates-grid {
+    padding: 0 12px;
+    gap: 1px;
+  }
+
+  .empty-date-cell,
+  .date-number-cell {
+    width: 24px;
+    height: 24px;
+  }
+
+  .date-number-cell {
+    font-size: 12px;
+  }
+
+  .date-picker-footer {
+    padding: 10px 12px;
+    gap: 16px;
+  }
+
+  .action-button {
+    font-size: 12px;
+    padding: 4px 8px;
+  }
+}
+
+/* Mobile responsive textarea styling */
+@media (max-width: 640px) {
+  [class*="MuiFormControl"]
+    [class*="MuiOutlinedInput-root"].MuiInputBase-multiline,
+  [class*="MuiFormControl"]
+    [class*="MuiOutlinedInput-root"][class*="multiline"],
+  [class*="MuiFormControl"] textarea {
+    height: 70px !important;
+    min-height: 70px !important;
+    max-height: 100px !important;
+  }
+
+  /* Smaller label on mobile */
+  [class*="MuiFormControl"]:has(.MuiInputBase-multiline)
+    [class*="MuiInputLabel"],
+  [class*="MuiFormControl"]:has(textarea) [class*="MuiInputLabel"] {
+    transform: translate(12px, -8px) scale(0.75) !important;
+    font-size: 12px !important;
+  }
+}
+
+/* Accessibility and Interactive States */
+.date-number-cell:focus {
+  outline: 2px solid rgba(55, 65, 81, 0.5);
+  outline-offset: 2px;
+}
+
+.date-number-cell:active:not(.disabled-date) {
+  transform: scale(0.95);
+}
+
+/* High Contrast Mode */
+@media (prefers-contrast: high) {
+  .date-picker-container {
+    border: 2px solid #000;
+  }
+
+  .date-number-cell.selected-date {
+    background-color: #000;
+    color: #fff;
+    border: 2px solid #fff;
+  }
+}
+
+/* Reduced Motion Support */
+@media (prefers-reduced-motion: reduce) {
+  .date-number-cell,
+  .action-button,
+  .nav-arrow-btn {
+    transition: none;
+  }
+}
+
+@media (min-width: 640px) {
+  .sm\:max-w-7xl {
+    max-width: 100% !important;
+  }
+}
+
+/* Sticky/Frozen Scrollbar Styles for Asset Table */
+.sticky-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: #888 #f1f1f1;
+  /* Force scrollbar to always be visible */
+  overflow-x: scroll !important;
+  /* Set a minimum height to ensure scrollbar is always visible */
+  min-height: 200px;
+}
+
+.sticky-scrollbar::-webkit-scrollbar {
+  height: 12px;
+  /* Make scrollbar always visible */
+  background-color: #f1f1f1;
+}
+
+.sticky-scrollbar::-webkit-scrollbar-track {
+  background-color: #f1f1f1;
+  border-radius: 6px;
+}
+
+.sticky-scrollbar::-webkit-scrollbar-thumb {
+  background-color: #888;
+  border-radius: 6px;
+  border: 2px solid #f1f1f1;
+}
+
+.sticky-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: #555;
+}
+
+/* FullCalendar Custom Styles */
+.fc {
+  font-family:
+    "Inter",
+    "Work Sans",
+    system-ui,
+    -apple-system,
+    sans-serif;
+}
+
+.fc-theme-standard .fc-scrollgrid {
+  border: 1px solid hsl(var(--border));
+}
+
+.fc-theme-standard td,
+.fc-theme-standard th {
+  border-color: hsl(var(--border));
+}
+
+.fc-col-header-cell {
+  background-color: hsl(var(--muted));
+  font-weight: 600;
+  color: hsl(var(--muted-foreground));
+}
+
+.fc-daygrid-day-number {
+  color: hsl(var(--foreground));
+  font-weight: 500;
+}
+
+.fc-day-today {
+  background-color: hsl(var(--accent)) !important;
+}
+
+.fc-event {
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.fc-event:hover {
+  filter: brightness(0.9);
+}
+
+.fc-button {
+  background-color: hsl(var(--primary));
+  border-color: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+}
+
+.fc-button:hover:not(:disabled) {
+  background-color: hsl(var(--primary));
+  border-color: hsl(var(--primary));
+  filter: brightness(0.9);
+}
+
+.fc-button:focus {
+  box-shadow: 0 0 0 2px hsl(var(--ring));
+}
+
+.fc-timegrid-slot-label {
+  font-size: 12px;
+  color: hsl(var(--muted-foreground));
+}
+
+.fc-list-event-title {
+  font-weight: 500;
+}
+
+.fc-popover {
+  background-color: hsl(var(--background));
+  border: 1px solid hsl(var(--border));
+  border-radius: 8px;
+  box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1);
+}
+
+.fc-more-link {
+  color: hsl(var(--primary));
+  font-weight: 500;
+}
+
+.fc-more-link:hover {
+  color: hsl(var(--primary));
+  text-decoration: underline;
+}
+
+.timeline {
+  position: relative;
+  padding-left: 40px;
+  border-left: 2px solid var(--color-primary) !important;
+  margin-left: 10px;
+}
+
+.timeline-item {
+  display: flex;
+  align-items: center;
+  margin: 30px 0 0 0;
+  flex-wrap: wrap;
+}
+
+.timeline-icon {
+  width: 12px;
+  height: 12px;
+  background-color: var(--color-primary) !important;
+  border-radius: 50%;
+  position: absolute;
+  left: -7px;
+  margin-top: 2px;
+
+  @media screen and (max-width: 942px) {
+  }
+}
+
+.year-change .timeline-icon {
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--color-primary) !important;
+  background-color: white;
+  margin-left: -3.5px;
+  margin-top: 0 !important;
+}
+
+.year-change .timeline-content {
+  font-size: 20px;
+  font-weight: 500;
+}
+
+.timeline-content {
+  margin-left: 20px;
+  display: flex;
+  align-items: center;
+  gap: 5rem;
+  flex-wrap: wrap;
+  width: 100%;
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.timeline-content p {
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.bg-green-500 {
+  background-color: var(--color-primary) !important;
+  /* brand primary */
+}
+
+[data-state="checked"].bg-green-600,
+[data-state="checked"][class*="bg-green-600"] {
+  --tw-bg-opacity: 1;
+  background-color: var(--color-primary) !important;
+  /* brand primary */
+}
+
+[data-state="checked"].border-green-600,
+[data-state="checked"][class*="border-green-600"] {
+  border-color: transparent !important;
+  /* remove the green border */
+}
+
+td div,
+td span,
+th div,
+th span {
+  justify-content: flex-start !important;
+  text-align: left !important;
+}
+
+td div,
+td span,
+th div,
+td button,
+td a {
+  padding-left: 2px !important;
+}
+
+/* ===========================================
+   GLOBAL CARD STYLES - FIGMA DESIGN
+   =========================================== */
+
+/* Card Header Styles */
+
+.css-rizt0-MuiTypography-root {
+  /* font-family: "Work Sans" !important; */
+  font-weight: 400;
+  font-size: 1rem;
+  line-height: 1.5;
+  letter-spacing: 0.00938em;
+}
+
+.figma-card-header {
+  border: 1px solid #f6e7e7;
+  background: #f6f4ee !important;
+  padding: 16px 20px !important;
+  /* border-radius: 8px 8px 0 0 !important; */
+  margin: 0 !important;
+}
+
+/* Card Header Icon Wrapper */
+.figma-card-icon-wrapper {
+  width: 40px !important;
+  height: 40px !important;
+  border-radius: 55px !important;
+  background: rgba(196, 184, 157, 0.33) !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+/* Card Header Icon */
+.figma-card-icon {
+  color: var(--color-primary) !important;
+  width: 20px !important;
+  height: 20px !important;
+}
+
+/* Card Header Title */
+.figma-card-title {
+  font-size: 16px !important;
+  font-weight: 600 !important;
+  color: #1f2937 !important;
+  margin: 0 !important;
+}
+
+/* Card Content */
+.figma-card-content {
+  border: 1px solid #f6e7e7;
+  padding: 24px 20px !important;
+  background: white !important;
+  border-top: none !important;
+  border-radius: 0 0 8px 8px !important;
+}
+
+/* Location Stepper Line - Responsive Design */
+.location-stepper-line {
+  background: rgba(218, 119, 86, 0.68) !important;
+  height: 2px !important;
+  width: 86% !important;
+  top: 2.45rem !important;
+  left: 4rem !important;
+  position: relative !important;
+}
+
+/* Mobile styles (default - up to 640px) */
+@media (max-width: 640px) {
+  .location-stepper-line {
+    width: 82% !important;
+    top: 2rem !important;
+    left: 2.5rem !important;
+    height: 1.5px !important;
+  }
+}
+
+/* Small screens (sm: 640px and up) */
+@media (min-width: 640px) {
+  .location-stepper-line {
+    width: 84% !important;
+    top: 2.2rem !important;
+    left: 3.2rem !important;
+    height: 1.8px !important;
+  }
+}
+
+/* Medium screens (md: 768px and up) */
+@media (min-width: 768px) {
+  .location-stepper-line {
+    width: 86% !important;
+    top: 2.45rem !important;
+    left: 4rem !important;
+    height: 2px !important;
+  }
+}
+
+/* Large screens (lg: 1024px and up) */
+@media (min-width: 1024px) {
+  .location-stepper-line {
+    width: 85% !important;
+    top: 2.5rem !important;
+    left: 4.2rem !important;
+    height: 2px !important;
+  }
+}
+
+/* Extra large screens (xl: 1280px and up) */
+@media (min-width: 1280px) {
+  .location-stepper-line {
+    width: 85% !important;
+    top: 2.6rem !important;
+    left: 4.5rem !important;
+    height: 2.5px !important;
+  }
+}
+
+/* Location Step Dots - Responsive Design */
+.location-step-dot {
+  width: 12px !important;
+  height: 12px !important;
+  border-radius: 50% !important;
+  background: var(--color-primary) !important;
+  border: 2px solid white !important;
+  position: relative !important;
+  z-index: 2 !important;
+}
+
+/* Mobile styles (default - up to 640px) */
+@media (max-width: 640px) {
+  .location-step-dot {
+    width: 8px !important;
+    height: 8px !important;
+    border: 1.5px solid white !important;
+  }
+}
+
+/* Small screens (sm: 640px and up) */
+@media (min-width: 640px) {
+  .location-step-dot {
+    width: 10px !important;
+    height: 10px !important;
+    border: 1.5px solid white !important;
+  }
+}
+
+/* Medium screens (md: 768px and up) */
+@media (min-width: 768px) {
+  .location-step-dot {
+    width: 12px !important;
+    height: 12px !important;
+    border: 2px solid white !important;
+  }
+}
+
+/* Large screens (lg: 1024px and up) */
+@media (min-width: 1024px) {
+  .location-step-dot {
+    width: 14px !important;
+    height: 14px !important;
+    border: 2px solid white !important;
+  }
+}
+
+/* Extra large screens (xl: 1280px and up) */
+@media (min-width: 1280px) {
+  .location-step-dot {
+    width: 16px !important;
+    height: 16px !important;
+    border: 2.5px solid white !important;
+  }
+}
+
+/* Task Info Grid Improvements - Responsive Design */
+.task-info-enhanced {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)) !important;
+  gap: 16px 32px !important;
+  font-size: 14px !important;
+}
+
+/* Mobile styles (default - up to 640px) */
+@media (max-width: 640px) {
+  .task-info-enhanced {
+    grid-template-columns: 1fr !important;
+    gap: 12px !important;
+    font-size: 12px !important;
+  }
+}
+
+/* Small screens (sm: 640px and up) */
+@media (min-width: 640px) {
+  .task-info-enhanced {
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)) !important;
+    gap: 14px 24px !important;
+    font-size: 13px !important;
+  }
+}
+
+/* Medium screens (md: 768px and up) */
+@media (min-width: 768px) {
+  .task-info-enhanced {
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)) !important;
+    gap: 16px 32px !important;
+    font-size: 14px !important;
+  }
+}
+
+/* Large screens (lg: 1024px and up) */
+@media (min-width: 1024px) {
+  .task-info-enhanced {
+    grid-template-columns: repeat(auto-fit, minmax(350px, 1fr)) !important;
+    gap: 18px 36px !important;
+    font-size: 14px !important;
+  }
+}
+
+/* Extra large screens (xl: 1280px and up) */
+@media (min-width: 1280px) {
+  .task-info-enhanced {
+    grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)) !important;
+    gap: 20px 40px !important;
+    font-size: 15px !important;
+  }
+}
+
+.task-info-row {
+  display: flex !important;
+  align-items: flex-start !important;
+}
+
+.task-info-label-enhanced {
+  color: #1a1a1a80 !important;
+  min-width: 140px !important;
+  font-weight: 400 !important;
+}
+
+.task-info-separator-enhanced {
+  color: #6b7280 !important;
+  margin: 0 8px !important;
+}
+
+.task-info-value-enhanced {
+  color: #1a1a1a !important;
+  font-weight: 500 !important;
+  flex: 1 !important;
+}
+
+/* Mobile styles (default - up to 640px) */
+@media (max-width: 640px) {
+  .task-info-label-enhanced {
+    min-width: 100px !important;
+    font-size: 12px !important;
+  }
+
+  .task-info-separator-enhanced {
+    margin: 0 4px !important;
+  }
+
+  .task-info-value-enhanced {
+    font-size: 12px !important;
+  }
+}
+
+/* Small screens (sm: 640px and up) */
+@media (min-width: 640px) {
+  .task-info-label-enhanced {
+    min-width: 120px !important;
+    font-size: 13px !important;
+  }
+
+  .task-info-separator-enhanced {
+    margin: 0 6px !important;
+  }
+
+  .task-info-value-enhanced {
+    font-size: 13px !important;
+  }
+}
+
+/* Medium screens (md: 768px and up) */
+@media (min-width: 768px) {
+  .task-info-label-enhanced {
+    min-width: 140px !important;
+    font-size: 14px !important;
+  }
+
+  .task-info-separator-enhanced {
+    margin: 0 8px !important;
+  }
+
+  .task-info-value-enhanced {
+    font-size: 14px !important;
+  }
+}
+
+/* Large screens (lg: 1024px and up) */
+@media (min-width: 1024px) {
+  .task-info-label-enhanced {
+    min-width: 160px !important;
+    font-size: 14px !important;
+  }
+
+  .task-info-separator-enhanced {
+    margin: 0 10px !important;
+  }
+
+  .task-info-value-enhanced {
+    font-size: 14px !important;
+  }
+}
+
+/* Extra large screens (xl: 1280px and up) */
+@media (min-width: 1280px) {
+  .task-info-label-enhanced {
+    min-width: 180px !important;
+    font-size: 14px !important;
+  }
+
+  .task-info-separator-enhanced {
+    margin: 0 12px !important;
+  }
+
+  .task-info-value-enhanced {
+    font-size: 14.5px !important;
+  }
+}
+
+.hover\:bg-primary\/80:hover {
+  color: white !important;
+}
+
+/* ===========================================
+   EMPLOYEE HEADER ENHANCEMENTS
+   =========================================== */
+
+/* Employee Header - Ensure consistent spacing and alignment */
+.employee-header-container {
+  max-width: 1920px;
+  margin: 0 auto;
+}
+
+/* Module navigation scrollbar styling */
+.employee-modules-container {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.employee-modules-container::-webkit-scrollbar {
+  display: none;
+}
+
+/* Smooth scroll behavior for module navigation */
+.employee-modules-container {
+  scroll-behavior: smooth;
+}
+
+/* Responsive logo sizing */
+@media (max-width: 640px) {
+  .employee-header-logo {
+    max-width: 80px;
+    height: auto;
+  }
+}
+
+@media (min-width: 641px) and (max-width: 768px) {
+  .employee-header-logo {
+    max-width: 100px;
+    height: auto;
+  }
+}
+
+/* Dropdown menu improvements for employee header */
+.employee-dropdown-menu {
+  min-width: 240px;
+  max-width: 280px;
+}
+
+/* User name truncation for small screens */
+.employee-user-name {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (min-width: 1280px) {
+  .employee-user-name {
+    max-width: 150px;
+  }
+}
+
+/* Module button hover effects */
+.employee-module-btn:hover {
+  transform: translateY(-1px);
+  transition: all 0.2s ease;
+}
+
+.employee-module-btn:active {
+  transform: translateY(0);
+}
+
+/* Notification badge pulse animation */
+@keyframes pulse-notification {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.8;
+  }
+}
+
+.notification-badge {
+  animation: pulse-notification 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+/* ===========================================
+   MODULE TOOLTIP ENHANCEMENTS
+   =========================================== */
+
+/* Tooltip styling for module buttons */
+[data-radix-popper-content-wrapper] {
+  z-index: 9999 !important;
+}
+
+/* Module button smooth transitions */
+.employee-header-container button {
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* Module button hover lift effect */
+.employee-header-container button:hover {
+  transform: translateY(-1px);
+}
+
+.employee-header-container button:active {
+  transform: translateY(0);
+}
+
+/* Tooltip fade-in animation */
+@keyframes tooltip-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(-5px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Truncated text ellipsis for module names */
+.module-name-truncated {
+  max-width: 80px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (min-width: 1024px) {
+  .module-name-truncated {
+    max-width: 100px;
+  }
+}
+
+@media (min-width: 1280px) {
+  .module-name-truncated {
+    max-width: 120px;
+  }
+}
+
+/* Improve tooltip readability */
+[role="tooltip"] {
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  backdrop-filter: blur(8px);
+}
+
+/* Active module indicator */
+.module-active-indicator {
+  position: relative;
+}
+
+.module-active-indicator::after {
+  content: "";
+  position: absolute;
+  bottom: -2px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background-color: #c72030;
+}
+
+button.text-blue-600 {
+  color: #000000 !important;
+}
+
+/* Optional scrollbar styling */
+.scrollbar-visible::-webkit-scrollbar {
+  height: 6px;
+}
+
+.scrollbar-visible::-webkit-scrollbar-thumb {
+  background-color: #9ca3af;
+  /* gray-400 */
+  border-radius: 999px;
+}
+
+.scrollbar-visible::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.scrollbar-visible {
+  scrollbar-width: thin;
+  scrollbar-color: #9ca3af transparent;
+  /* gray-400 */
+}
+
+/* Fix Quill list rendering */
+.quill-content ol,
+.quill-content ul {
+  padding-left: 1.5rem;
+}
+
+.quill-content li {
+  margin: 0.25rem 0;
+}
+
+.quill-content li[data-list="bullet"] {
+  list-style-type: disc;
+}
+
+.quill-content li[data-list="ordered"] {
+  list-style-type: decimal;
+}
+
+/* Hide Quill UI helper span */
+.quill-content .ql-ui {
+  display: none;
+}
+
+/* ===========================================
+   GLOBAL MOBILE RESPONSIVENESS
+   Applied app-wide — mobile-first defaults,
+   desktop overrides via min-width queries.
+   =========================================== */
+
+/* 1. Base resets */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  /* prevent horizontal scroll on all devices */
+  overflow-x: hidden;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  overflow-x: hidden;
+  /* safe area for iOS notch / home bar */
+  padding-env: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+/* 2. Page content wrapper — used inside <main> on every page */
+.page-content {
+  width: 100%;
+  padding: 12px;
+}
+
+@media (min-width: 640px) {
+  .page-content {
+    padding: 16px;
+  }
+}
+
+@media (min-width: 768px) {
+  .page-content {
+    padding: 20px 24px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .page-content {
+    padding: 24px 32px;
+  }
+}
+
+/* 3. Make all data tables horizontally scrollable on mobile */
+.table-responsive {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Auto-wrap any standalone <table> not inside a scroll container */
+@media (max-width: 767px) {
+  table:not(.no-responsive) {
+    display: block;
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    white-space: nowrap;
+  }
+}
+
+/* 4. Minimum touch target for all interactive elements */
+@media (max-width: 767px) {
+  button,
+  a,
+  [role="button"],
+  input[type="checkbox"],
+  input[type="radio"] {
+    min-height: 36px;
+  }
+
+  /* Inputs full-width on mobile */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea {
+    width: 100%;
+    max-width: 100%;
+    font-size: 16px; /* prevent iOS zoom on focus */
+  }
+}
+
+/* 5. Responsive typography scale */
+@media (max-width: 639px) {
+  h1,
+  .text-2xl,
+  .text-3xl,
+  .text-4xl {
+    font-size: 1.25rem !important;
+  }
+  h2,
+  .text-xl {
+    font-size: 1.1rem !important;
+  }
+  h3 {
+    font-size: 1rem !important;
+  }
+}
+
+/* 6. Page header bar (title + action buttons row used on most dashboards) */
+.page-header {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+@media (min-width: 640px) {
+  .page-header {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+
+/* Action button group in page headers — stack on mobile, row on desktop */
+.page-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* 7. Filter / search bar rows — common pattern across all dashboards */
+.filter-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+@media (min-width: 640px) {
+  .filter-row {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+}
+
+/* 8. Stats / metric card grids */
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+}
+
+@media (min-width: 640px) {
+  .stats-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+@media (min-width: 1024px) {
+  .stats-grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+@media (min-width: 1280px) {
+  .stats-grid {
+    grid-template-columns: repeat(5, 1fr);
+  }
+}
+
+/* 9. Generic form grid — 2 columns on md+, 1 column on mobile */
+.form-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+}
+
+@media (min-width: 768px) {
+  .form-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (min-width: 1024px) {
+  .form-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+/* 10. Modal / dialog responsive width */
+@media (max-width: 639px) {
+  [role="dialog"] {
+    max-width: 100vw !important;
+    width: 100% !important;
+    margin: 0 !important;
+    border-radius: 12px 12px 0 0 !important;
+    position: fixed !important;
+    bottom: 0 !important;
+    top: auto !important;
+    left: 0 !important;
+    right: 0 !important;
+    transform: none !important;
+  }
+}
+
+/* 11. Figma card — responsive padding */
+@media (max-width: 639px) {
+  .figma-card-header {
+    padding: 10px 12px !important;
+  }
+  .figma-card-content {
+    padding: 12px !important;
+  }
+  .figma-card-title {
+    font-size: 13px !important;
+  }
+}
+
+/* 12. Pagination row — center on mobile */
+@media (max-width: 639px) {
+  .pagination-row,
+  .flex.items-center.justify-between:has(button[aria-label*="page"]),
+  .flex.items-center.justify-between:has(button[aria-label*="previous"]) {
+    flex-direction: column;
+    gap: 8px;
+    align-items: center;
+  }
+}
+
+/* 13. Prevent fixed-width containers from overflowing on mobile */
+@media (max-width: 767px) {
+  .w-\[1200px\],
+  .w-\[1000px\],
+  .w-\[900px\],
+  .w-\[800px\],
+  .min-w-\[800px\],
+  .min-w-\[900px\] {
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+}
+
+/* 14. Dropdown menus — constrain on very small screens */
+@media (max-width: 400px) {
+  [data-radix-dropdown-menu-content],
+  [data-radix-select-content],
+  [data-radix-popover-content] {
+    max-width: calc(100vw - 16px) !important;
+  }
+}
+
+/* ===========================================
+   SELECTION PANEL
+   Desktop (640px+): fixed bottom-center bar, sidebar-aware
+   Mobile (<640px): full-width bottom sheet
+   =========================================== */
+
+/* ── Desktop only (640px+) ── */
+@media (min-width: 640px) {
+  .selection-panel {
+    position: fixed !important;
+    bottom: 1.5rem !important;
+    top: auto !important;
+    left: 50% !important;
+    transform: translateX(-50%) !important;
+    width: auto !important;
+    min-width: 560px;
+    max-width: calc(100vw - 80px);
+    height: 105px !important;
+    border-radius: 12px !important;
+    border: 1px solid #e5e7eb !important;
+    box-shadow: 0px 8px 32px rgba(0, 0, 0, 0.16) !important;
+    z-index: 50;
+    background: #fff !important;
+    overflow: hidden !important;
+  }
+
+  /* Badge — flush left with rounded left corners matching panel */
+  .selection-panel [class*="bg-[#C4B89D]"] {
+    border-radius: 12px 0 0 12px !important;
+    height: 105px !important;
+    align-self: stretch !important;
+  }
+}
+
+/* ── Mobile only (<640px): full-width bottom sheet ── */
+@media (max-width: 639px) {
+  /* Panel container */
+  .selection-panel {
+    position: fixed !important;
+    bottom: 0 !important;
+    top: auto !important;
+    left: 0 !important;
+    right: 0 !important;
+    transform: none !important;
+    width: 100vw !important;
+    min-width: 0 !important;
+    max-width: 100vw !important;
+    height: auto !important;
+    min-height: 80px;
+    border-radius: 14px 14px 0 0 !important;
+    border: none !important;
+    border-top: 2px solid #c4b89d !important;
+    box-shadow: 0 -6px 32px rgba(0, 0, 0, 0.22) !important;
+    overflow: hidden !important;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    z-index: 999 !important;
+  }
+
+  /* Reset ALL nested divs so nothing overflows */
+  .selection-panel *,
+  .selection-panel *::before,
+  .selection-panel *::after {
+    box-sizing: border-box !important;
+    min-width: 0 !important;
+  }
+
+  /* Top-level inner row */
+  .selection-panel > div {
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 80px;
+    padding: 0 12px 0 0 !important;
+    gap: 0 !important;
+    overflow: hidden !important;
+  }
+
+  /* Badge (coloured block on far left) */
+  .selection-panel [class*="bg-[#C4B89D]"] {
+    width: 56px !important;
+    min-width: 56px !important;
+    max-width: 56px !important;
+    height: 80px !important;
+    border-radius: 0 !important;
+    flex-shrink: 0 !important;
+    align-self: stretch !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    margin-right: 10px !important;
+  }
+
+  /* Label group (title + subtitle) */
+  .selection-panel [class*="flex-col"] {
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+    overflow: hidden !important;
+    padding: 0 !important;
+  }
+
+  .selection-panel [class*="flex-col"] span {
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    display: block !important;
+  }
+
+  /* Action buttons wrapper — right side */
+  .selection-panel
+    [class*="flex"][class*="items-center"]:not([class*="flex-col"]):not(
+      [class*="gap-3"]
+    ) {
+    flex-shrink: 0 !important;
+    flex-wrap: nowrap !important;
+    gap: 2px !important;
+    margin-left: auto !important;
+  }
+
+  /* Each action button */
+  .selection-panel button {
+    flex-shrink: 0 !important;
+    width: 52px !important;
+    height: 70px !important;
+    padding: 4px !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 2px !important;
+  }
+
+  /* Button label text */
+  .selection-panel button span {
+    font-size: 10px !important;
+    line-height: 1.2 !important;
+    white-space: nowrap !important;
+  }
+
+  /* Hide vertical dividers */
+  .selection-panel .w-px {
+    display: none !important;
+  }
+}
+
+/* ===========================================
+   GLOBAL FIX: Force opaque backgrounds on all
+   Radix / Shadcn floating UI (dropdowns, popovers,
+   dialogs, sheets, selects, command palettes).
+   Prevents every modal/dropdown looking transparent.
+   =========================================== */
+[data-radix-popper-content-wrapper] > *,
+[data-radix-select-content],
+[data-radix-dropdown-menu-content],
+[data-radix-context-menu-content],
+[data-radix-menubar-content],
+[data-radix-navigation-menu-viewport],
+[data-radix-hover-card-content],
+[data-radix-popover-content],
+[data-radix-dialog-content],
+[data-radix-alert-dialog-content],
+[role="dialog"],
+[role="menu"],
+[role="listbox"] {
+  background-color: #ffffff !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  opacity: 1 !important;
+}
+
+/* Opt-in rescue class for buttons that get clipped or misaligned by local overrides. */
+.fm-button-fix,
+button.fm-button-fix,
+a.fm-button-fix,
+[role="button"].fm-button-fix {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 0.5rem !important;
+  width: auto !important;
+  max-width: 100% !important;
+  height: auto !important;
+  min-height: 36px !important;
+  padding: 8px 14px !important;
+  line-height: 1.25 !important;
+  text-align: center !important;
+  vertical-align: middle !important;
+  white-space: normal !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  box-sizing: border-box !important;
+  flex-shrink: 0 !important;
+}
+
+.fm-button-fix svg,
+.fm-button-fix .lucide {
+  flex-shrink: 0 !important;
+}
+
+.fm-button-fix > span {
+  min-width: 0 !important;
+}
+
+button.fm-button-fix.fm-button-brand,
+a.fm-button-fix.fm-button-brand,
+[role="button"].fm-button-fix.fm-button-brand {
+  background-color: #da7756 !important;
+  border-color: #da7756 !important;
+  color: #ffffff !important;
+}
+
+button.fm-button-fix.fm-button-brand:hover:not(:disabled),
+a.fm-button-fix.fm-button-brand:hover,
+[role="button"].fm-button-fix.fm-button-brand:hover {
+  background-color: #c45f40 !important;
+  border-color: #c45f40 !important;
+  color: #ffffff !important;
+}
+
+button.fm-button-fix.fm-button-brand *,
+a.fm-button-fix.fm-button-brand *,
+[role="button"].fm-button-fix.fm-button-brand * {
+  color: #ffffff !important;
+}
+
+/* Hide Google reCAPTCHA badge to prevent domain mismatch error popups */
+.grecaptcha-badge {
+  visibility: hidden !important;
+}
+
