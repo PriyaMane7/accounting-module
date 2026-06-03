@@ -1,15 +1,12 @@
 import { useState, lazy, Suspense } from "react";
-import {
-  BrowserRouter as Router,
-  Routes,
-  Route,
-  Navigate,
-} from "react-router-dom";
+import { Routes, Route, Navigate } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as SonnerToaster } from "@/components/ui/sonner";
 import { LayoutProvider } from "./contexts/LayoutContext";
 import { PermissionsProvider } from "./contexts/PermissionsContext";
+import { ActionLayoutProvider } from "./contexts/ActionLayoutContext";
+import { NotificationProvider } from "./contexts/NotificationContext";
 import { EnhancedSelectProvider } from "./providers/EnhancedSelectProvider";
 import "./styles/enhanced-select.css";
 import { Layout } from "./components/Layout";
@@ -603,13 +600,17 @@ function App() {
       <QueryClientProvider client={queryClient}>
         <EnhancedSelectProvider>
           <LayoutProvider>
-            <PermissionsProvider>
-              <Router>
-                <AppContent />
-                <Toaster />
-                <SonnerToaster />
-              </Router>
-            </PermissionsProvider>
+              <PermissionsProvider>
+                <NotificationProvider>
+                  <ActionLayoutProvider>
+                    <>
+                      <AppContent />
+                      <Toaster />
+                      <SonnerToaster />
+                    </>
+                  </ActionLayoutProvider>
+                </NotificationProvider>
+              </PermissionsProvider>
           </LayoutProvider>
         </EnhancedSelectProvider>
       </QueryClientProvider>
